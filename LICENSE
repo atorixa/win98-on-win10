@@ -19,16 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Windows, Windows 98, Windows 10 and the Windows logo are trademarks of
-Microsoft Corporation. This project ships no Microsoft binaries and is not
-affiliated with or endorsed by Microsoft.
-
-The icon and sound packs referenced by the guides are third-party fan
-recreations and keep their own licenses; none of their content is included in
-this repository.
-
-The Open-Shell source in `openshell-fork/` is covered by Open-Shell's own MIT
-license, see https://github.com/Open-Shell/Open-Shell-Menu.

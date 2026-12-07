@@ -24,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Root      = 'C:\Users\atorixa\Win98Mod'
+$Root      = Split-Path -Parent $PSScriptRoot
 $Stamp     = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $LogFile   = Join-Path $Root "logs\reset-$Stamp.log"
 $ScriptsDir = Join-Path $Root 'scripts'
@@ -271,5 +271,5 @@ Say ("лог: {0}" -f $LogFile)
 if (-not $Yes -and -not $DryRun) {
     Write-Host ''
     Write-Host 'Ничего не изменено. Запуск:' -ForegroundColor Yellow
-    Write-Host '  pwsh -File C:\Users\atorixa\Win98Mod\RESET-ALL.ps1 -Yes' -ForegroundColor White
+    Write-Host "  pwsh -File `"$Root\scripts\RESET-ALL.ps1`" -Yes" -ForegroundColor White
 }

@@ -1,0 +1,34 @@
+# Third-party notices
+
+The code in this repository is MIT licensed (see `LICENSE`). The following
+statements cover trademarks and third-party material that the guides use but
+do not redistribute.
+
+## Trademarks
+
+Windows, Windows 98, Windows 10 and the Windows logo are trademarks of Microsoft
+Corporation. This project ships no Microsoft binaries and is not affiliated with
+or endorsed by Microsoft.
+
+## Third-party assets referenced by the guides
+
+The icon and sound packs that the scripts download are third-party fan
+recreations and keep their own licenses. None of their content is included in
+this repository; the download happens on your machine, from the original
+project.
+
+- Icons: https://github.com/zhaotianff/Win98-Icons
+- Sounds: https://github.com/hidmush86/PengWin98-Sound-Pack
+- RetroBar: https://github.com/dremin/RetroBar (Apache-2.0)
+- Open-Shell: https://github.com/Open-Shell/Open-Shell-Menu (MIT)
+- Windhawk and the mods: https://github.com/ramensoftware/windhawk-mods
+  (the mods repository declares no license, so compiled mod DLLs are not
+  redistributed here - Windhawk compiles them on your machine)
+- Process Explorer: https://learn.microsoft.com/sysinternals/ (Microsoft)
+
+## Open-Shell fork
+
+The patched `StartMenuDLL.dll` published in the releases is a build of Open-Shell
+4.4.198 (MIT, Copyright 2017-2018 Open-Shell contributors) with the patch in
+`openshell-fork/patches/`. The MIT text that covers Open-Shell is reproduced in
+`openshell-fork/release/LICENSE`.

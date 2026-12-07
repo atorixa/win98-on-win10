@@ -18,8 +18,8 @@
 
 [CmdletBinding()]
 param(
-    [string]$PackRoot = 'C:\Users\atorixa\Win98Mod\staging\win98icons\Win98-Icons-main\icons',
-    [string]$OutDir = 'C:\Users\atorixa\Win98Mod\state\folder-icons',
+    [string]$PackRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'staging\win98icons\Win98-Icons-main\icons'),
+    [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'state\folder-icons'),
     [switch]$Build
 )
 

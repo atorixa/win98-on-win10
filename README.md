@@ -86,8 +86,8 @@ Green **Code** button -> **Download ZIP**, unpack anywhere, for example
 `C:\Win98Theme`. Keep `Setup.ps1` next to the `scripts\` folder - the installer
 refuses to run from anywhere else.
 
-Do not edit paths by hand: `Setup.ps1` rewrites the absolute paths inside every
-script to point at its own folder on the first run.
+Nothing else needs editing: every script derives the repository folder from its
+own location, so the theme works from any path and any drive.
 
 ### 2. Run the installer
 
@@ -178,7 +178,7 @@ tools, tweaks, colors, icons, sounds, tray, finish`.
 Every step above is a script, and the `docs\` guides explain each one:
 
 ```
-docs\00-adapting-paths.md   replace the paths yourself (Setup.ps1 does this)
+docs\00-adapting-paths.md   where the scripts expect things (nothing to edit)
 docs\01-prerequisites.md    backup first, always
 docs\02-classic-theme.md    Windhawk and the ten mods
 docs\03-taskbar.md          RetroBar

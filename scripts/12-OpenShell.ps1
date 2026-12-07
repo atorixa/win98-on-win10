@@ -19,7 +19,7 @@
 param([switch]$Restart)
 
 $ErrorActionPreference = 'Continue'
-$LogFile = 'C:\Users\atorixa\Win98Mod\logs\fixes.log'
+$LogFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\fixes.log'
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message

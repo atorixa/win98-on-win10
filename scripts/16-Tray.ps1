@@ -36,11 +36,11 @@
     Второй путь — политики HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer
     (HideSCAMeetNow / HideSCAVolume). ManagedShell их действительно читает
     (ManagedShell.Common.Helpers.GroupPolicyHelper, Registry.CurrentUser), НО на этой машине
-    ключ закрыт: Owner = NT AUTHORITY\SYSTEM, у WINDOWS-S0T61UU\atorixa только ReadKey.
+    ключ закрыт: Owner = NT AUTHORITY\SYSTEM, у <machine>\<user> только ReadKey.
     Запись требует администратора и клика UAC — поэтому путь не используется.
 
     Что делает скрипт:
-      1) копирует settings.json в C:\Users\atorixa\Win98Mod\backup\
+      1) копирует settings.json в <repo>\backup\
       2) останавливает RetroBar (иначе он перезапишет файл своей копией из памяти)
       3) ставит "Behavior": 3 (Remove) для
            7820ae83-23e3-4229-82c1-e41cb67d5b9c  = Meet Now
@@ -84,14 +84,22 @@ $RemoveBehavior = 3   # NotifyIconBehavior.Remove
 
 $RetroBarExe  = Join-Path $env:LOCALAPPDATA 'Programs\RetroBar\RetroBar.exe'
 $SettingsFile = Join-Path $env:LOCALAPPDATA 'RetroBar\settings.json'
-$BackupDir    = 'C:\Users\atorixa\Win98Mod\backup'
+$BackupDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'backup'
+# Панель быстрого запуска: сохраняем уже настроенную, иначе - стандартная.
+$QuickLaunchDefault = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch'
+if (Test-Path -LiteralPath $SettingsFile) {
+    try {
+        $existing = (Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json).QuickLaunchPath
+        if ($existing) { $QuickLaunchDefault = [string]$existing }
+    } catch { }
+}
 
 # Ключи, которые обязаны остаться нетронутыми.
 $RequiredSettings = [ordered]@{
     Theme                   = 'Windows 95-98'
     AllowBlurBehind         = $false
     ShowQuickLaunch         = $true
-    QuickLaunchPath         = 'C:\System\panel1'
+    QuickLaunchPath         = $QuickLaunchDefault
     ShowClock               = $true
     CheckForUpdates         = $false
     ShowTaskThumbnails      = $false

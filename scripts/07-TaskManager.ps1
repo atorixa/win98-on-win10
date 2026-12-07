@@ -21,7 +21,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Root    = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $LogFile = Join-Path $Root 'logs\fixes.log'
 
 function Say {
@@ -42,7 +42,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit
 }
 
-$procExp = 'C:\Users\atorixa\AppData\Local\Programs\ProcExp\procexp64.exe'
+$procExp = (Join-Path $env:LOCALAPPDATA 'Programs\ProcExp\procexp64.exe')
 $ifeo    = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe'
 
 if ($Remove) {

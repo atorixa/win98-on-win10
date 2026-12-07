@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Root    = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $LogFile = Join-Path $Root 'logs\rollback.log'
 
 function Say {

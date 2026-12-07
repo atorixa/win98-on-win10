@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set LOG=C:\Users\atorixa\Win98Mod\logs\deploy-openshell.log
-set SRC=C:\Users\atorixa\Win98Mod\src\Open-Shell-Menu\build\bin\Release64
+set LOG=%~dp0..\logs\deploy-openshell.log
+set SRC=%~dp0..\src\Open-Shell-Menu\build\bin\Release64
 set DST=C:\Program Files\Open-Shell
 
 echo ===== %DATE% %TIME% restart-explorer deploy ===== > "%LOG%"

@@ -19,7 +19,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $StateDir = Join-Path $Root 'state'
 
 # ---------------------------------------------------------------- palettes

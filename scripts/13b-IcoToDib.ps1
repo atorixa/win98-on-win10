@@ -17,8 +17,8 @@
 
 [CmdletBinding()]
 param(
-    [string]$Source = 'C:\Users\atorixa\Win98Mod\state\ico',
-    [string]$Target = 'C:\Users\atorixa\Win98Mod\state\ico-dib',
+    [string]$Source = (Join-Path (Split-Path -Parent $PSScriptRoot) 'state\ico'),
+    [string]$Target = (Join-Path (Split-Path -Parent $PSScriptRoot) 'state\ico-dib'),
     [switch]$Apply
 )
 

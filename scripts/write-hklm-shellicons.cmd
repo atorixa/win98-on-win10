@@ -1,8 +1,8 @@
 @echo off
 setlocal
-set LOG=C:\Users\atorixa\Win98Mod\logs\hklm-shellicons.log
+set LOG=%~dp0..\logs\hklm-shellicons.log
 echo ===== %DATE% %TIME% ===== > "%LOG%"
-set SRC=C:\Users\atorixa\Win98Mod\state\ico-dib
+set SRC=%~dp0..\state\ico-dib
 set KEY=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons
 
 echo writing HKLM Shell Icons... >> "%LOG%"

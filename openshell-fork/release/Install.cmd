@@ -65,19 +65,21 @@ taskkill /f /im StartMenu.exe >nul 2>&1
 
 rem Explorer keeps the DLL mapped. A loaded DLL cannot be overwritten, but it
 rem can be renamed - so rename the old one out of the way and copy the new one.
-if exist "%DLL%.old" del /f /q "%DLL%.old" >nul 2>&1
-
-ren "%DLL%" "StartMenuDLL.dll.old" >nul 2>&1
+rem The new name is unique: a leftover .old from an earlier run may still be
+rem mapped by Explorer, and a fixed name would make the rename fail for no reason.
+set "OLDNAME=StartMenuDLL.dll.old-%RANDOM%%RANDOM%"
+ren "%DLL%" "%OLDNAME%" >nul 2>&1
 if errorlevel 1 (
     echo [X] Could not rename the installed DLL.
     echo     Something besides Explorer is blocking it. Reboot and retry.
     goto :fail
 )
+set "OLD=%DST%\%OLDNAME%"
 
 copy /Y "%SRC%" "%DLL%" >nul
 if errorlevel 1 (
     echo [X] Copy failed, rolling back.
-    ren "%DLL%.old" "StartMenuDLL.dll" >nul 2>&1
+    ren "%OLD%" "StartMenuDLL.dll" >nul 2>&1
     goto :fail
 )
 
@@ -90,7 +92,7 @@ if /i not "%HASH%"=="%EXPECTED%" (
     echo [X] The new DLL does not match the expected hash, rolling back.
     echo     got: %HASH%
     del /f /q "%DLL%" >nul 2>&1
-    ren "%DLL%.old" "StartMenuDLL.dll" >nul 2>&1
+    ren "%OLD%" "StartMenuDLL.dll" >nul 2>&1
     goto :fail
 )
 

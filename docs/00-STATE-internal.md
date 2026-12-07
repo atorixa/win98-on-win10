@@ -22,11 +22,11 @@ State as of 2026-12-07, 16:45. Everything here is reversible; each item lists ho
 - **Undo:** disable/remove the mods in the Windhawk UI, restart Explorer.
 
 ### 2. Taskbar — RetroBar (portable, no installer)
-- `C:\Users\atorixa\AppData\Local\Programs\RetroBar\RetroBar.exe`
+- `%LOCALAPPDATA%\Programs\RetroBar\RetroBar.exe`
 - Settings: `%LOCALAPPDATA%\RetroBar\settings.json`
   - Theme "Windows 95-98", AllowBlurBehind false
   - ShowMultiMon true, MultiMonMode 1 (= SameAsWindow)
-  - QuickLaunchPath `C:\System\panel1` (her icon panel)
+  - QuickLaunchPath `%APPDATA%\Microsoft\Internet Explorer\Quick Launch` (the icon panel)
   - `NotifyIconBehaviors`: `Behavior: 3` = Remove (the only value that really
     hides a tray icon in RetroBar; 1 = AlwaysHide comes back). Used to drop
     "Meet Now" and the duplicate Windows volume icon.
@@ -63,7 +63,7 @@ State as of 2026-12-07, 16:45. Everything here is reversible; each item lists ho
 
 ### 4. Task Manager -> Process Explorer
 - `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe`
-  `Debugger = "C:\Users\atorixa\AppData\Local\Programs\ProcExp\procexp64.exe"`
+  `Debugger = "%LOCALAPPDATA%\Programs\ProcExp\procexp64.exe"`
 - **Undo:** `pwsh 07-TaskManager.ps1 -Remove`
 
 ### 5. Alt+Tab
@@ -162,7 +162,7 @@ State as of 2026-12-07, 16:45. Everything here is reversible; each item lists ho
 ## Files
 
 ```
-C:\Users\atorixa\Win98Mod
+<repo>
   backup\      registry/theme/wallpaper/retrobar/openshell snapshots
   installers\  downloaded setup files
   logs\        logs + screenshots of every step

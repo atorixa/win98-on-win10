@@ -42,7 +42,7 @@ if (-not (Test-Path (Join-Path $Root 'scripts\01-Backup.ps1'))) {
 }
 
 $Repo        = 'https://github.com/atorixa/win98-on-win10'
-$ReleaseZip  = "$Repo/releases/download/v1.0.0/win98-on-win10-startmenu-4.4.198.zip"
+$ReleaseZip  = "$Repo/releases/latest/download/win98-on-win10-startmenu-4.4.198.zip"
 $DllHash     = '77D3F8FB90CA6E754D3F9890E3A8DCD86F0CDD1C845F1260D8DE65F675DA1490'
 
 $script:Changes = New-Object System.Collections.Generic.List[string]
@@ -157,7 +157,7 @@ if (-not (Skipped 'preflight')) {
 
 # ------------------------------------------------------------------ stage: paths
 if (-not (Skipped 'paths')) {
-    Head 'paths' 'Making the scripts relocatable'
+    Head 'paths' 'Checking for hard-coded paths'
 
     $files = @(Get-ChildItem -LiteralPath (Join-Path $Root 'scripts') -Recurse -ErrorAction Stop |
                Where-Object { $_.Extension -in '.ps1', '.cmd' })
@@ -182,7 +182,7 @@ if (-not (Skipped 'paths')) {
     }
 
     if ($touched -eq 0) { Say 'already path-clean' 'DarkGray' }
-    Note "paths: $touched script(s) repointed to $Root"
+    Note "paths: $touched old script(s) repointed to $Root"
 }
 
 foreach ($d in @($Tools, $Staging, $State, (Join-Path $Root 'backup'))) {
@@ -402,10 +402,31 @@ if (-not (Skipped 'openshell')) {
             if (-not (Test-Path (Join-Path $pf 'StartMenuDLL.original.dll'))) {
                 Copy-Item $dll (Join-Path $pf 'StartMenuDLL.original.dll') -Force
             }
+
             Get-Process StartMenu -ErrorAction SilentlyContinue | Stop-Process -Force
-            $old = "$dll.old"
-            if (Test-Path $old) { Remove-Item $old -Force -ErrorAction SilentlyContinue }
-            Rename-Item -LiteralPath $dll -NewName 'StartMenuDLL.dll.old' -ErrorAction Stop
+            Get-Process StartMenu -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+
+            # A loaded DLL cannot be overwritten but can be renamed. The target name
+            # carries a timestamp: an earlier .old file may still be mapped by
+            # Explorer, and a fixed name would then fail for no good reason.
+            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+            $old   = "$dll.old-$stamp"
+            $moved = $false
+            for ($try = 1; $try -le 5; $try++) {
+                try {
+                    Rename-Item -LiteralPath $dll -NewName "StartMenuDLL.dll.old-$stamp" -ErrorAction Stop
+                    $moved = $true
+                    break
+                } catch {
+                    Say "rename attempt $try failed: $($_.Exception.Message.Trim())" 'DarkYellow'
+                    Start-Sleep -Seconds 2
+                }
+            }
+            if (-not $moved) {
+                Say 'could not move the installed DLL aside. Reboot and run this stage again.' 'Red'
+                exit 1
+            }
+
             Copy-Item $src $dll -Force
 
             $hash = (Get-FileHash $dll -Algorithm SHA256).Hash
@@ -417,6 +438,11 @@ if (-not (Skipped 'openshell')) {
             }
             Say 'patched DLL installed and verified' 'Green'
             Note 'openshell: patched StartMenuDLL.dll'
+
+            # Yesterday's .old copies are of no use once the new DLL is verified.
+            Get-ChildItem -LiteralPath $pf -Filter 'StartMenuDLL.dll.old-*' -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+                Remove-Item -Force -ErrorAction SilentlyContinue
         }
     } else {
         Say 'patched DLL already in place' 'DarkGray'

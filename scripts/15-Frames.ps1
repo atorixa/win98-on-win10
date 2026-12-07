@@ -27,8 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$LogFile = 'C:\Users\atorixa\Win98Mod\logs\frames.log'
-
+$LogFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\frames.log'
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message

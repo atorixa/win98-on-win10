@@ -1,62 +1,55 @@
-# 00 - Adapting the paths
+# 00 - Paths
 
-**You probably do not need this guide.** `Setup.ps1` in the repository root does
-the find-and-replace below automatically on its first run, together with the
-Process Explorer path. Read on only if you are installing by hand or debugging a
-script that still points somewhere else.
-
-Every script was written on one machine and keeps the original absolute paths
-on purpose: it makes them easy to audit. Before using them elsewhere, change
-the two variables that matter.
-
-## What to change
-
-Most scripts start with something like:
+**There is nothing to adapt.** Every script takes the repository folder from its
+own location:
 
 ```powershell
-$Root = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot        # scripts\*.ps1
 ```
 
-and the icon/sound scripts additionally have:
+so the archive can be unpacked anywhere - `C:\Win98Theme`, `D:\tools\win98`,
+a network share - and the theme still works. `Setup.ps1` only has one placement
+rule: it must sit next to the `scripts\` folder.
 
-```powershell
-[Parameter(Mandatory = $true)]
-[string]$PackRoot = 'C:\Users\atorixa\Win98Mod\staging\win98icons\Win98-Icons-main\icons'
-```
+This guide is kept for people installing by hand and for anyone curious about
+the folder layout the scripts assume.
 
-A global find-and-replace of `C:\Users\atorixa\Win98Mod` with your own folder
-is enough for all of them:
-
-```powershell
-Get-ChildItem C:\Win98Theme\scripts\*.ps1 |
-  ForEach-Object {
-    (Get-Content $_.FullName -Raw) -replace 'C:\\Users\\atorixa\\Win98Mod', 'C:\Win98Theme' |
-      Set-Content $_.FullName -Encoding utf8NoBOM
-  }
-```
-
-Also search for hard-coded user paths that are not the project root:
-
-```powershell
-Select-String C:\Win98Theme\scripts\*.ps1 -Pattern 'C:\\Users\\'
-```
-
-The remaining hits are:
-- `ProcExp` path in `07-TaskManager.ps1` (`%LOCALAPPDATA%\Programs\ProcExp\procexp64.exe`)
-- `C:\System\panel1` quick-launch folder in the RetroBar settings
-- the wallpaper path, which `17-AutoPalette.ps1` reads from the registry anyway
-
-## Folder layout the scripts expect
+## Folder layout
 
 ```
 <Root>\
-  backup\
-  installers\
-  logs\
-  scripts\
-  state\        (built icons, converted sounds, palette state)
-  staging\      (extracted packs)
+  backup\        restore point exports, registry dumps, RetroBar settings copies
+  installers\    downloaded installers (cached, safe to delete)
+  logs\          per-script logs
+  scripts\       the scripts themselves
+  state\         generated icons (ico, ico-dib), folder icons, palette state
+  staging\       extracted third-party packs (icons, sounds, StartMenu archive)
 ```
 
-All scripts create `logs\` and `state\` entries on demand, but `staging\` and
-`installers\` are yours to fill.
+`logs\`, `state\`, `backup\` and `installers\` are created on demand.
+
+## The only per-user paths that remain
+
+These are derived at runtime, not stored in the scripts:
+
+| what | where |
+| --- | --- |
+| Process Explorer | `%LOCALAPPDATA%\Programs\ProcExp\procexp64.exe` |
+| RetroBar | `%LOCALAPPDATA%\Programs\RetroBar`, settings in `%LOCALAPPDATA%\RetroBar` |
+| Start menu DLL | `%ProgramFiles%\Open-Shell\StartMenuDLL.dll` |
+| Quick Launch folder | `%APPDATA%\Microsoft\Internet Explorer\Quick Launch` |
+| wallpaper | read from `HKCU\Control Panel\Desktop\WallPaper` |
+
+Override the generated artefacts with parameters if you want them elsewhere:
+
+```powershell
+.\scripts\13b-IcoToDib.ps1 -Source D:\icons -Target D:\icons-dib -Apply
+.\scripts\17-AutoPalette.ps1 -StateFile D:\pal.json -LogFile D:\pal.log
+.\scripts\18-FolderIcons.ps1 -OutDir D:\folder-icons
+```
+
+## If you have an older copy
+
+Releases before v1.1.1 hard-coded one machine's folder. `Setup.ps1` still
+rewrites those strings on first run, so old copies keep working, but the clean
+fix is to download the current archive.

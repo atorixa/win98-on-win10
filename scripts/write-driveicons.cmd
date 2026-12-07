@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set LOG=C:\Users\atorixa\Win98Mod\logs\driveicons.log
-set ICON=C:\Users\atorixa\Win98Mod\state\ico-dib\hdd.ico
+set LOG=%~dp0..\logs\driveicons.log
+set ICON=%~dp0..\state\ico-dib\hdd.ico
 
 echo ===== %DATE% %TIME% ===== > "%LOG%"
 echo icon: %ICON% >> "%LOG%"

@@ -42,7 +42,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-$Root      = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $PackDir   = Join-Path $Root 'staging\win98icons'
 $IcoDir    = Join-Path $Root 'state\ico'
 $LogFile   = Join-Path $Root 'logs\icons.log'

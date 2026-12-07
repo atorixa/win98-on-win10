@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set LOG=C:\Users\atorixa\Win98Mod\logs\icon-cache2.log
+set LOG=%~dp0..\logs\icon-cache2.log
 echo ===== %DATE% %TIME% ===== > "%LOG%"
 
 echo killing explorer and shell hosts... >> "%LOG%"

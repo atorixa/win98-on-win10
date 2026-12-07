@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Root     = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $StateDir = Join-Path $Root 'state'
 $LogFile  = Join-Path $Root 'logs\theme.log'
 

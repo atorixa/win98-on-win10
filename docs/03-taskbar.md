@@ -33,7 +33,7 @@ with the reason they matter:
 | `ShowMultiMon` | `true` | one bar per monitor |
 | `MultiMonMode` | `1` | enum, not a name: `1` = same as window's monitor, `0` = all windows everywhere, `2` = primary only |
 | `ShowQuickLaunch` | `true` | the little icon panel next to Start |
-| `QuickLaunchPath` | your folder | e.g. `C:\System\panel1`, filled with `.lnk` files |
+| `QuickLaunchPath` | your folder | the standard `%APPDATA%\Microsoft\Internet Explorer\Quick Launch`, or any folder filled with `.lnk` files |
 | `ShowClock` | `true` | |
 | `AllowFontSmoothing` | `false` | ClearType makes 8px text look modern |
 | `ShowTaskThumbnails` | `false` | the Aero peek thumbnails belong to the wrong decade |

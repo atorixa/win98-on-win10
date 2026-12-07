@@ -28,22 +28,22 @@ if not exist "%BAK%" (
 echo [i] Stopping StartMenu.exe
 taskkill /f /im StartMenu.exe >nul 2>&1
 
-if exist "%DLL%.patched" del /f /q "%DLL%.patched" >nul 2>&1
-
-ren "%DLL%" "StartMenuDLL.dll.patched" >nul 2>&1
+set "OLDNAME=StartMenuDLL.dll.patched-%RANDOM%%RANDOM%"
+ren "%DLL%" "%OLDNAME%" >nul 2>&1
 if errorlevel 1 (
     echo [X] Could not move the patched DLL aside.
     goto :fail
 )
+set "OLD=%DST%\%OLDNAME%"
 
 copy /Y "%BAK%" "%DLL%" >nul
 if errorlevel 1 (
     echo [X] Could not restore the backup, rolling back.
-    ren "%DLL%.patched" "StartMenuDLL.dll" >nul 2>&1
+    ren "%OLD%" "StartMenuDLL.dll" >nul 2>&1
     goto :fail
 )
 
-del /f /q "%DLL%.patched" >nul 2>&1
+del /f /q "%OLD%" >nul 2>&1
 echo [+] Stock DLL restored.
 echo.
 echo [i] Sign out and back in (or restart Explorer) to unload it.

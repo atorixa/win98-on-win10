@@ -8,8 +8,9 @@
     * a System Restore checkpoint (if System Protection is available)
     * manifest.json with OS build + file hashes
 
-  Self-elevates. Writes everything to C:\Users\atorixa\Win98Mod\backup\<timestamp>\
-  Log: C:\Users\atorixa\Win98Mod\logs\backup.log
+  Self-elevates. Writes everything to <repository>\backup\<timestamp>\
+  Log: <repository>\logs\backup.log
+  The repository folder is taken from the script location, so it can live anywhere.
 #>
 
 [CmdletBinding()]
@@ -33,7 +34,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 # ---------------------------------------------------------------- setup
-$Root    = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $Stamp   = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $Dest    = Join-Path $Root "backup\$Stamp"
 $LogFile = Join-Path $Root 'logs\backup.log'

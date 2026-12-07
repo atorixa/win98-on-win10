@@ -9,7 +9,7 @@ know why a step exists.
 
 | # | guide | what it covers |
 | --- | --- | --- |
-| 00 | [Adapting the paths](00-adapting-paths.md) | optional: `Setup.ps1` does this for you |
+| 00 | [Paths](00-adapting-paths.md) | nothing to edit: the scripts find the repo themselves |
 | 01 | [Prerequisites and backup](01-prerequisites.md) | restore point, registry export, expectations |
 | 02 | [The classic theme](02-classic-theme.md) | how ThemeSection works, Windhawk mods, what breaks |
 | 03 | [Taskbar](03-taskbar.md) | RetroBar, settings, tray behaviours |

@@ -15,7 +15,7 @@
 param([switch]$Undo)
 
 $ErrorActionPreference = 'Continue'
-$Root     = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $PackSrc  = Join-Path $Root 'staging\sounds'
 $WavDir   = Join-Path $Root 'state\sounds'
 $LogFile  = Join-Path $Root 'logs\sounds.log'

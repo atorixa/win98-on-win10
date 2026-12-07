@@ -20,8 +20,8 @@ param(
     [switch]$Status,
     [string]$FromFile,
     [int]$IntervalSeconds = 5,
-    [string]$StateFile = 'C:\Users\atorixa\Win98Mod\state\autopalette.json',
-    [string]$LogFile = 'C:\Users\atorixa\Win98Mod\logs\autopalette.log'
+    [string]$StateFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'state\autopalette.json'),
+    [string]$LogFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\autopalette.log')
 )
 
 $ErrorActionPreference = 'Stop'

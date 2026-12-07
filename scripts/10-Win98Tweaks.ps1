@@ -18,7 +18,7 @@
 param([switch]$Undo, [switch]$AlreadyElevated)
 
 $ErrorActionPreference = 'Stop'
-$Root = 'C:\Users\atorixa\Win98Mod'
+$Root = Split-Path -Parent $PSScriptRoot
 $Stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $Bak = Join-Path $Root "backup\tweaks-$Stamp"
 $LogFile = Join-Path $Root 'logs\fixes.log'
@@ -46,8 +46,7 @@ $explorerKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
 $desktopKey  = 'HKCU:\Control Panel\Desktop'
 $defaultCol  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\DefaultColors'
 $ifeo        = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe'
-$procExp     = 'C:\Users\atorixa\AppData\Local\Programs\ProcExp\procexp64.exe'
-
+$procExp = (Join-Path $env:LOCALAPPDATA 'Programs\ProcExp\procexp64.exe')
 if ($Undo) {
     Say '--- undoing tweaks ---' 'Cyan'
 
