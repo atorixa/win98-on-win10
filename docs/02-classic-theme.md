@@ -23,7 +23,9 @@ There are two ways to use this:
 1. **The old way, hand-rolled**: edit the DACL so the logon SID only keeps
    `ReadControl`, then restart Explorer. `scripts\05-Theme.ps1` does exactly
    that, using NtObjectManager. It is educational and it works, but the DACL is
-   rebuilt on every logon, and some builds re-create it mid-session.
+   rebuilt on every logon, and some builds re-create it mid-session. **Do not
+   run it while the Windhawk mod is enabled** - two mechanisms fighting over the
+   same section produce a broken half-theme; turn the mod off first.
 2. **The way this project uses**: the Windhawk mod `classic-theme-enable`
    hooks `winlogon.exe` and blocks the section creation itself. No ACL games,
    survives reboots, and it is one toggle to undo.
@@ -53,13 +55,20 @@ Windhawk is not an option.
 
    | mod | why |
    | --- | --- |
-   | `classic-theme-enable` | the theme itself |
+   | `classic-theme-enable` | the theme itself - **set its Include list to `winlogon.exe`** |
    | `classic-theme-explorer-lite` | Explorer fixes |
    | `classic-theme-transparency-fix` | removes transparency artefacts |
    | `classic-theme-uifile-fix` | dialogs that use uifiles |
    | `classic-uwp-fix` | lets UWP windows draw |
    | `disable-immersive-context-menus` | **kills the XAML context menu** |
    | `classic-taskbar-context-menu-lite` | classic taskbar menu |
+   | `win7-command-bar` | the command bar in Explorer |
+   | `invisible-borders` | no 8 px band around Chromium windows |
+   | `classic-maximized-windows-fix` | maximized windows stop spilling over |
+
+   The `winlogon.exe` entry is not optional: without it the mod never sees the
+   process that creates the theme section, and nothing happens at logon.
+   `Setup.ps1` adds it for you; by hand it is *Settings* on the mod → *Include*.
 
    Do **not** install `classic-theme-metrics-fix`: it is for Windows 11 24H2+.
 

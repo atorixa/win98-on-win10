@@ -65,46 +65,149 @@ the original, `Verify.cmd` prints the hash of what is installed. The installer
 sources are in `openshell-fork/release/`, the DLL is built from this repository's
 patch and nothing else.
 
-## Quick start
+## Install
 
-The scripts assume they live in `C:\Win98Theme`. Adjust the `$Root` /
-`$PackRoot` variables if you put them somewhere else (see
-[docs/00-adapting-paths.md](docs/00-adapting-paths.md)).
+Two ways: one command, or by hand. Both do the same thing - the installer just
+runs the scripts in order and downloads what they need.
+
+### What you need
+
+| | |
+| --- | --- |
+| OS | Windows 10 x64, 1809 or newer. Verified on 19044 (LTSC 21H2). Windows 11 works with caveats |
+| Rights | Administrator. The installer asks once, at the start |
+| PowerShell | 7.x - `winget install --id Microsoft.PowerShell -e` |
+| Disk | ~2 GB of downloads and converted assets, 3 GB free on `C:` is comfortable |
+| Time | 30-60 minutes, plus one sign-out |
+
+### 1. Get the files
+
+Green **Code** button -> **Download ZIP**, unpack anywhere, for example
+`C:\Win98Theme`. Keep `Setup.ps1` next to the `scripts\` folder - the installer
+refuses to run from anywhere else.
+
+Do not edit paths by hand: `Setup.ps1` rewrites the absolute paths inside every
+script to point at its own folder on the first run.
+
+### 2. Run the installer
+
+Open PowerShell 7 in that folder and run:
 
 ```powershell
-# 0. back up first - creates a restore point and exports the registry
-pwsh .\scripts\01-Backup.ps1
-
-# 1. the classic theme itself
-#    install Windhawk, then add the mods from configs\windhawk-mods.md
-#    (InjectIntoCriticalProcesses must be 1)
-
-# 2. taskbar
-#    install RetroBar, drop configs\retrobar\settings.example.json in
-#    %LOCALAPPDATA%\RetroBar\settings.json, edit QuickLaunchPath
-
-# 3. colours - regenerates itself whenever the wallpaper changes
-pwsh .\scripts\17-AutoPalette.ps1
-pwsh .\scripts\17-AutoPalette.ps1 -Watch   # or leave it running
-
-# 4. icons (needs the icon pack, see docs/06-icons.md)
-pwsh .\scripts\13-Icons.ps1
-pwsh .\scripts\13b-IcoToDib.ps1 -Apply
-pwsh .\scripts\18-FolderIcons.ps1
-
-# 5. sounds (needs the sound pack, see docs/07-sounds.md)
-pwsh .\scripts\14-Sounds.ps1
-
-# 6. Start menu (optional): install Open-Shell 4.4.198, then run
-#    Install.cmd from the release archive
+pwsh -ExecutionPolicy Bypass -File .\Setup.ps1
 ```
 
-Restart Explorer once at the end, or sign out and back in: a few metrics and
-the icon cache are only read at logon.
+Add `-DryRun` first if you want to see the whole plan without touching the
+machine. Accept the UAC prompt: the script re-launches itself elevated.
+
+### 3. The one manual step: Windhawk mods
+
+Windhawk compiles mods only from its own window, so the installer cannot add
+them silently. It opens Windhawk and prints the list - install these ten by
+name through the search box, then press Enter in the console:
+
+| mod | what it does |
+| --- | --- |
+| `classic-theme-enable` | the theme itself |
+| `classic-theme-explorer-lite` | Explorer fixes |
+| `classic-theme-transparency-fix` | transparency artefacts |
+| `classic-theme-uifile-fix` | dialogs that use uifiles |
+| `classic-uwp-fix` | lets UWP windows draw |
+| `disable-immersive-context-menus` | kills the white XAML context menu |
+| `classic-taskbar-context-menu-lite` | classic taskbar right-click menu |
+| `win7-command-bar` | the command bar in Explorer |
+| `invisible-borders` | no 8 px band around Chromium windows |
+| `classic-maximized-windows-fix` | maximized windows stop spilling to the next monitor |
+
+Do **not** install `classic-theme-metrics-fix` - it is for Windows 11 24H2+.
+
+The installer then verifies all ten, checks that the theme mod includes
+`winlogon.exe` (the single most common reason "nothing happened") and adds it
+if it is missing. If something is still absent, it tells you which one; fix it
+and run the script again.
+
+### 4. Sign out and back in
+
+The theme is applied when the session starts: the mod hooks `winlogon`. Window
+metrics, the non-client colours and the icon cache are read at logon for the
+same reason. No registry trick avoids this.
+
+### 5. Check that it worked
+
+- right-click the desktop - the classic grey menu, not the white column;
+- `Ctrl+Esc` - the classic Start menu (RetroBar's own button opens the Windows
+  menu, which is invisible under the theme, so the keyboard is the way);
+- open Chrome - no 8 px frame around the window;
+- Task Manager - it is Process Explorer now, because the modern one crashes.
+
+### What Setup.ps1 does, in order
+
+1. checks the OS, architecture and free space;
+2. repoints the scripts at their new folder;
+3. runs `01-Backup.ps1` - restore point and registry export;
+4. installs Windhawk silently, enables `InjectIntoCriticalProcesses`;
+5. the mod wizard described above;
+6. installs RetroBar, writes its `settings.json`, adds it to autostart;
+7. installs Open-Shell 4.4.198, swaps in the patched `StartMenuDLL.dll` from
+   the release, verifies its SHA256, applies the classic skin;
+8. installs Process Explorer and redirects `taskmgr.exe` to it;
+9. applies the shell tweaks (classic Alt+Tab, menu borders);
+10. builds the colour scheme from your wallpaper and starts its watcher;
+11. downloads the icon pack, converts it to DIB frames, applies icons to
+    Explorer, drives and special folders;
+12. downloads the sound pack and assigns the 12 events (needs ffmpeg, the
+    installer tries `winget` first);
+13. cleans the tray icon list;
+14. offers to restart Explorer.
+
+Everything is logged to `logs\setup.log`. Re-running is safe: finished stages
+are skipped. Useful flags:
+
+```powershell
+pwsh .\Setup.ps1 -DryRun                 # print the plan, change nothing
+pwsh .\Setup.ps1 -SkipMods               # no mod wizard this time
+pwsh .\Setup.ps1 -NoRestart              # do not restart Explorer at the end
+pwsh .\Setup.ps1 -Only icons,sounds      # run selected stages only
+```
+
+Stage names: `preflight, paths, backup, windhawk, mods, retrobar, openshell,
+tools, tweaks, colors, icons, sounds, tray, finish`.
+
+### Installing by hand
+
+Every step above is a script, and the `docs\` guides explain each one:
+
+```
+docs\00-adapting-paths.md   replace the paths yourself (Setup.ps1 does this)
+docs\01-prerequisites.md    backup first, always
+docs\02-classic-theme.md    Windhawk and the ten mods
+docs\03-taskbar.md          RetroBar
+docs\04-start-menu.md       Open-Shell and the patch
+docs\05-colors.md           palette from the wallpaper
+docs\06-icons.md            icon pack, DIB frames, cached icons
+docs\07-sounds.md           sound pack and ffmpeg
+docs\08-frames.md           why 3 px is the floor
+docs\09-troubleshooting.md  every failure that actually happened
+docs\10-rollback.md         three levels of undo
+```
+
+Install in that order. The only difference from the installer: you download the
+packs, install Windhawk, RetroBar and Open-Shell yourself.
+
+### Uninstall
+
+```powershell
+pwsh .\scripts\RESET-ALL.ps1 -Yes
+```
+
+Removes the autostart entries, the mods, RetroBar, Open-Shell, every registry
+key this project writes, restores the original colours and restarts Explorer.
+Without `-Yes` it only prints the plan. Details: [docs/10-rollback.md](docs/10-rollback.md).
 
 ## Repository layout
 
 ```
+Setup.ps1           one-command installer - start here
 docs\               the guides, in order
 scripts\            every script, with the same numbering as the guides
 configs\            RetroBar settings, Windhawk mod list, .reg examples

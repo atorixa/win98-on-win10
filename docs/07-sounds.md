@@ -11,10 +11,11 @@ difference - the classic events were short, narrow and a little harsh.
    `dialog-question`, `button-pressed`, `message-attention`, `youve-got-mail`,
    `trash-empty`, `dialog-error-critical`). Packs usually ship `.ogg` or `.oga`.
 
-2. Convert and assign:
+2. Put the `.oga` files into `staging\sounds\` - `14-Sounds.ps1` reads that
+   folder and takes no `-SourcePack` switch. Then:
 
 ```powershell
-pwsh .\scripts\14-Sounds.ps1 -SourcePack C:\Win98Theme\staging\sounds
+pwsh .\scripts\14-Sounds.ps1
 ```
 
 The script uses ffmpeg to produce `22050 Hz, mono, pcm_s16le` WAV in
@@ -25,13 +26,13 @@ HKCU\AppEvents\Schemes\Apps\.Default\<Event>\.Current   = path to .wav
 HKCU\AppEvents\Schemes\Apps\Explorer\EmptyRecycleBin\.Current
 ```
 
-ffmpeg is not bundled. `choco install ffmpeg`, or point the script at any
-ffmpeg binary.
+ffmpeg is not bundled. `choco install ffmpeg` or `winget install Gyan.FFmpeg`;
+the script looks for `ffmpeg` on `PATH`.
 
 3. Verify without logging out:
 
 ```powershell
-(New-Object System.Media.SoundPlayer 'C:\Win98Theme\state\sounds\desktop-login.wav').PlaySync()
+(New-Object System.Media.SoundPlayer "$PWD\state\sounds\desktop-login.wav").PlaySync()
 ```
 
 ## Which event does what

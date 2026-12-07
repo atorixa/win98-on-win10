@@ -1,5 +1,10 @@
 # 00 - Adapting the paths
 
+**You probably do not need this guide.** `Setup.ps1` in the repository root does
+the find-and-replace below automatically on its first run, together with the
+Process Explorer path. Read on only if you are installing by hand or debugging a
+script that still points somewhere else.
+
 Every script was written on one machine and keeps the original absolute paths
 on purpose: it makes them easy to audit. Before using them elsewhere, change
 the two variables that matter.

@@ -96,11 +96,15 @@ because different parts of the shell read different ones.
 
 The scripts expect a pack of PNGs named `<name>-0.png` ... `<name>-5.png`, where
 the suffix is a size variant. The pack used here is a fan recreation of the
-Windows 98 shell icons (16/32/48 px variants, ~450 base icons). Point
-`-PackRoot` at your copy:
+Windows 98 shell icons (16/32/48 px variants, ~450 base icons).
+
+`13-Icons.ps1` has no `-PackRoot` switch: it reads the pack from
+`staging\win98icons\Win98-Icons-main\icons` (or anything inside
+`staging\win98icons\` when that subfolder is absent). So unpack the archive
+there and run it without arguments. `18-FolderIcons.ps1` does take one:
 
 ```powershell
-pwsh .\scripts\13-Icons.ps1 -PackRoot D:\icons\Win98-Icons\icons
+pwsh .\scripts\18-FolderIcons.ps1 -PackRoot D:\icons\Win98-Icons\icons
 ```
 
 No icon art is shipped in this repository - it belongs to Microsoft and to

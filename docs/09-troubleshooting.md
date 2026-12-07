@@ -41,14 +41,17 @@ this.
 
 ## "The new StartMenuDLL.dll will not copy"
 
-Explorer has it mapped. Kill Explorer first, then copy, then start Explorer
-again - as a normal user, not elevated:
+Explorer has it mapped, so the file cannot be overwritten - but a loaded DLL
+*can* be renamed. Rename it aside and copy the new one in, no need to kill the
+shell:
 
 ```powershell
-Stop-Process -Name explorer -Force
-Copy-Item .\build\bin\Release64\StartMenuDLL.dll 'C:\Program Files\Open-Shell\' -Force
-Start-Process explorer.exe
+Rename-Item 'C:\Program Files\Open-Shell\StartMenuDLL.dll' 'StartMenuDLL.dll.old'
+Copy-Item .\StartMenuDLL.dll 'C:\Program Files\Open-Shell\' -Force
 ```
+
+Restart Explorer afterwards so the old image unloads. `StartMenuDLL.dll.old`
+stays until the next install or a reboot; that is expected.
 
 ## "RetroBar's bar is black"
 

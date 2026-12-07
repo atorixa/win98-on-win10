@@ -3,9 +3,13 @@
 Read in order. Each one is self-contained, and every claim in them was verified
 on the machine described in [01](01-prerequisites.md).
 
+If you just want the result, run `Setup.ps1` from the repository root - it walks
+through these guides for you. Read them when something fails or when you want to
+know why a step exists.
+
 | # | guide | what it covers |
 | --- | --- | --- |
-| 00 | [Adapting the paths](00-adapting-paths.md) | the scripts use absolute paths - here is what to change |
+| 00 | [Adapting the paths](00-adapting-paths.md) | optional: `Setup.ps1` does this for you |
 | 01 | [Prerequisites and backup](01-prerequisites.md) | restore point, registry export, expectations |
 | 02 | [The classic theme](02-classic-theme.md) | how ThemeSection works, Windhawk mods, what breaks |
 | 03 | [Taskbar](03-taskbar.md) | RetroBar, settings, tray behaviours |

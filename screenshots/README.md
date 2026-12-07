@@ -6,7 +6,7 @@
 | `desktop.jpg` | the empty desktop with the taskbar | README |
 | `apps.jpg` | a third-party app (Cubase) with the classic caption, menu and scrollbars | README, docs/02 |
 
-Before publishing, look at them again: they were taken on a real machine and
-contain the owner's wallpaper, a personal account name and third-party app
-titles. Replace them with your own if that is not what you want in a public
-repository.
+These are the frames used in the README and in `docs/02`. They were taken on a
+real machine and contain the owner's wallpaper, a personal account name and
+third-party application titles - published with permission. If you fork this
+repository, replace them with your own.

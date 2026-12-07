@@ -54,13 +54,14 @@ Set-ItemProperty 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name BorderWidth -
 ## The thing that does not work
 
 `scripts\15-Frames.ps1` clears `WS_THICKFRAME` from every top-level window. The
-frame disappears **completely** - 0 px, exactly what you asked for - and the
-window stops being resizable by dragging its edges. The title bar still moves it,
-`Win+arrow` still snaps it, that is all.
+frame disappears **completely** - 0 px, exactly what the demo video shows - and
+the window stops being resizable by dragging its edges. The title bar still
+moves it, `Win+arrow` still snaps it, that is all.
 
-It is kept in the repository as an experiment with a working watcher, but it is
-not part of the recommended setup. 3 px is the honest answer; 0 px costs you the
-edge drag.
+It was tried on the machine this project was built on and rejected for that
+reason: losing the edge drag is worse than 3 px. The script and its watcher are
+kept in the repository as an experiment, but nothing installs them and nothing
+autostarts them. 3 px is the honest answer; 0 px costs you the edge drag.
 
 ## Window border and colour of the bevel
 

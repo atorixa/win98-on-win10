@@ -25,7 +25,7 @@ $StateDir = Join-Path $Root 'state'
 # ---------------------------------------------------------------- palettes
 $palettes = @{
 
-    # Derived from C:\Users\atorixa\Pictures\kiss.png
+    # Derived from the wallpaper this project was tuned on
     #   dominant: #302040 #403050 #504060  | light: #E0D0E0 #D0C0D0 | accent: #F0B0C0
     'plum' = [ordered]@{
         ActiveTitle           = '74 58 92'      # #4A3A5C
@@ -144,3 +144,4 @@ if (-not $NoRestartExplorer) {
     $p = Get-Process explorer -ErrorAction SilentlyContinue
     if ($p) { "Explorer restarted (PID $($p.Id))" } else { "Explorer did not restart" }
 }
+
