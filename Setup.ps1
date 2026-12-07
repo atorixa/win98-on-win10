@@ -27,6 +27,21 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 
+# -File hands "-Only paths,backup" over as ONE string, so split it here.
+$Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+$Stages = 'preflight','paths','backup','windhawk','mods','retrobar','openshell',
+          'tools','tweaks','colors','icons','sounds','tray','finish'
+if ($Only.Count) {
+    $unknown = @($Only | Where-Object { $_ -notin $Stages })
+    if ($unknown.Count) {
+        Write-Host ''
+        Write-Host "  Unknown stage(s): $($unknown -join ', ')" -ForegroundColor Red
+        Write-Host "  Valid stages:     $($Stages -join ', ')" -ForegroundColor Gray
+        exit 1
+    }
+}
+
 $Root    = Split-Path -Parent $PSCommandPath
 $LogDir  = Join-Path $Root 'logs'
 $LogFile = Join-Path $LogDir 'setup.log'
@@ -167,12 +182,14 @@ if (-not (Skipped 'paths')) {
         $text = Get-Content -LiteralPath $f.FullName -Raw
         $new  = $text
 
-        # the working folder of the machine this was written on - literal, not regex
-        $new = $new.Replace('C:\Users\atorixa\Win98Mod', $Root)
+        # older copies of these scripts carried the working folder of the machine
+        # they were written on: <drive>:\Users\<name>\Win98Mod. Match the shape,
+        # not one literal account name.
+        $new = [regex]::Replace($new, '[A-Za-z]:\\Users\\[^\\"'']+\\Win98Mod', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $Root })
 
         # Process Explorer lives in the current user's profile, not a fixed one
-        $new = $new -replace "(?m)^(\s*)\`$procExp\s*=\s*'C:\\Users\\atorixa\\AppData\\Local\\Programs\\ProcExp\\procexp64\.exe'",
-                             "`$1`$procExp = (Join-Path `$env:LOCALAPPDATA 'Programs\ProcExp\procexp64.exe')"
+        $new = [regex]::Replace($new, '(?m)^(\s*)\$procExp\s*=\s*''[A-Za-z]:\\Users\\[^\\"'']+\\AppData\\Local\\Programs\\ProcExp\\procexp64\.exe''',
+                                 [System.Text.RegularExpressions.MatchEvaluator]{ param($m) "$($m.Groups[1].Value)`$procExp = (Join-Path `$env:LOCALAPPDATA 'Programs\ProcExp\procexp64.exe')" })
 
         if ($new -ne $text) {
             if (-not $DryRun) { Set-Content -LiteralPath $f.FullName -Value $new -Encoding utf8NoBOM }
