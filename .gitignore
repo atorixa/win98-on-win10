@@ -13,6 +13,7 @@ logs/
 state/
 staging/
 installers/
+dist/
 
 # local machine specifics
 *.log

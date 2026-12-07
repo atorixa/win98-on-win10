@@ -45,8 +45,25 @@ Task Manager, 95/98 taskbar - on Windows 10 21H2, three monitors.*
 - PowerShell 7 (`pwsh`) for the scripts. Windows PowerShell 5.1 only has
   `Checkpoint-Computer`, which `01-Backup.ps1` needs.
 - Visual Studio 2022 with the **ATL/ATLMFC** components and the Windows SDK,
-  but only if you want to rebuild the Open-Shell fork. A prebuilt binary is not
-  shipped here - build it yourself, it takes one command.
+  but only if you want to rebuild the Open-Shell fork. Everyone else takes the
+  prebuilt DLL from Releases - see below.
+
+## Ready-made Start menu patch
+
+The only piece that needs a compiler is the Open-Shell fork. A prebuilt x64
+`StartMenuDLL.dll` for Open-Shell 4.4.198 is attached to
+[Releases](https://github.com/atorixa/win98-on-win10/releases/latest):
+
+1. install Open-Shell 4.4.198 and run it once;
+2. extract the archive anywhere;
+3. run `Install.cmd` - it asks for administrator rights itself.
+
+It checks the installed version, saves the stock DLL as
+`StartMenuDLL.original.dll`, swaps the file without killing Explorer, verifies
+the SHA256 of the result and rolls back on any failure. `Uninstall.cmd` restores
+the original, `Verify.cmd` prints the hash of what is installed. The installer
+sources are in `openshell-fork/release/`, the DLL is built from this repository's
+patch and nothing else.
 
 ## Quick start
 
@@ -78,7 +95,8 @@ pwsh .\scripts\18-FolderIcons.ps1
 # 5. sounds (needs the sound pack, see docs/07-sounds.md)
 pwsh .\scripts\14-Sounds.ps1
 
-# 6. Start menu (optional, needs the fork built - see openshell-fork/README.md)
+# 6. Start menu (optional): install Open-Shell 4.4.198, then run
+#    Install.cmd from the release archive
 ```
 
 Restart Explorer once at the end, or sign out and back in: a few metrics and
@@ -90,7 +108,7 @@ the icon cache are only read at logon.
 docs\               the guides, in order
 scripts\            every script, with the same numbering as the guides
 configs\            RetroBar settings, Windhawk mod list, .reg examples
-openshell-fork\     the multi-monitor fix as a patch + build instructions
+openshell-fork\     the multi-monitor fix: patch, build notes, release installer
 screenshots\        put your own here before publishing
 ```
 

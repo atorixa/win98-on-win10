@@ -91,17 +91,23 @@ msbuild Src\OpenShell.sln /t:StartMenuDLL /p:Configuration=Release /p:Platform=x
 
 ## Deploying
 
-Install the official Open-Shell 4.4.198 first - it creates the registry
-registration and drops `StartMenuHelper64.dll` into `System32`. Then replace the
-DLL:
+1. Install the official Open-Shell 4.4.198 and run it once - it registers the
+   shell hook and drops `StartMenuHelper64.dll` into `System32`.
+2. Replace the DLL:
+   - prebuilt: unpack the release archive and run `Install.cmd` (elevates
+     itself, verifies the hash, rolls back on failure);
+   - your own build: `.\scripts\deploy-openshell-patch.cmd`, elevated.
+3. Restart Explorer or sign out, then `Ctrl+Esc` to check the menu.
 
-```powershell
-.\scripts\deploy-openshell-patch.cmd   # run elevated
-```
+**Explorer keeps `StartMenuDLL.dll` mapped**, so the file cannot be overwritten
+while the shell runs - `copy` fails with *"being used by another process"*. But a
+loaded DLL cannot be replaced, and it *can* be renamed. Both installers do
+exactly that: rename the old file aside, copy the new one in. No need to kill
+Explorer in the middle of the install.
 
-**It has to kill Explorer.** Explorer itself has `StartMenuDLL.dll` mapped, so
-the file is locked and `copy` fails with *"being used by another process"* while
-Explorer is alive. The script kills Explorer, copies, and you start it again.
+The renamed file stays as `StartMenuDLL.dll.old` until the next install or a
+reboot, because Explorer still holds a handle to it. That is expected - deleting
+it by hand fails and is pointless.
 
 A backup of the untouched 4.4.198 files is kept in
 `backup\openshell-installed-4.4.198`.

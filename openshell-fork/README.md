@@ -64,6 +64,11 @@ Start Rect:       1920, 1052, 1948, 1080
 
 ## Building
 
+Do not want to build? Every release carries a prebuilt x64 `StartMenuDLL.dll`
+with an installer - the sources of that package are in
+[`release/`](release/). Building yourself is only needed to track upstream or
+change the patch.
+
 ```powershell
 git clone https://github.com/Open-Shell/Open-Shell-Menu.git
 cd Open-Shell-Menu
@@ -94,12 +99,14 @@ Result: `build\bin\Release64\StartMenuDLL.dll`.
 1. Install the official Open-Shell 4.4.198 (it registers the shell hook and puts
    `StartMenuHelper64.dll` into `System32`).
 2. Back up `C:\Program Files\Open-Shell`.
-3. Kill Explorer, copy the new `StartMenuDLL.dll` over the old one, start
-   Explorer again. Explorer has the DLL mapped, so the copy fails while it runs.
-4. `Ctrl+Esc` to check the menu.
+3. Replace the DLL. Explorer has it mapped, so `copy` fails while the shell
+   runs - but a loaded DLL *can* be renamed, so rename the old file aside and
+   copy the new one in. No Explorer kill needed.
+4. Restart Explorer (or sign out) so the old image unloads, then `Ctrl+Esc`.
 
 The helper script for steps 2-3 is `..\scripts\deploy-openshell-patch.cmd`
-(it must run elevated because of Program Files).
+(it must run elevated because of Program Files). The release installer in
+[`release/`](release/) does the same thing with version and hash checks.
 
 ## Why not just change the taskbar rectangle?
 
