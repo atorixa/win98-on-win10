@@ -1,0 +1,29 @@
+# build output
+build/
+obj/
+bin/
+*.user
+*.suo
+.vs/
+packages/
+
+# our working folders - never publish these
+backup/
+logs/
+state/
+staging/
+installers/
+
+# local machine specifics
+*.log
+autopalette.json
+colors-before-*.json
+
+# Windows
+Thumbs.db
+desktop.ini
+*.lnk
+
+# editors
+.idea/
+.vscode/
