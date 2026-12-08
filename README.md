@@ -35,7 +35,7 @@ Task Manager, 95/98 taskbar - on Windows 10 21H2, three monitors.*
 | | |
 | --- | --- |
 | ![desktop](screenshots/desktop.jpg) | ![apps](screenshots/apps.jpg) |
-| The bar is 28 px tall, the clock is a bitmap font, the wallpaper tint drives the whole colour scheme. | Third-party apps keep their own chrome but inherit the classic caption, menu bar and scrollbars. |
+| The bar is 28 px tall, the clock is a bitmap font, the wallpaper tint drives the whole colour scheme. | Cubase gets the classic caption and frame while keeping its own dark UI; the VST windows inside it (Serum, StandardCLIP) paint themselves entirely. |
 
 ## Requirements
 
