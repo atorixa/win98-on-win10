@@ -1,0 +1,5 @@
+# Patches must stay LF even on Windows, otherwise `git apply` refuses them.
+*.patch text eol=lf
+*.diff text eol=lf
+
+# Shell scripts run under cmd.exe: keep CRLF out of the way, git decides per file.
