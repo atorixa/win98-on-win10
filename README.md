@@ -221,7 +221,7 @@ Open-Shell positions its menu from the native Windows taskbar rectangle. When
 RetroBar replaces the taskbar, that rectangle belongs to an invisible window on
 another monitor, so the menu opens on the wrong screen and jumps. The fork here
 teaches Open-Shell to look for the actual RetroBar window on the monitor under
-the cursor. It is 105 lines in three files - see
+the cursor. It is 114 lines in three files - see
 [openshell-fork/README.md](openshell-fork/README.md).
 
 ## Rollback

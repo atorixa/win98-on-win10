@@ -20,6 +20,9 @@ dist/
 autopalette.json
 colors-before-*.json
 
+# binaries: the DLL ships inside the release archive, not in git
+openshell-fork/release/StartMenuDLL.dll
+
 # Windows
 Thumbs.db
 desktop.ini

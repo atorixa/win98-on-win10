@@ -32,7 +32,7 @@ Main Rect:    1920, 0, 3840, 1052
 
 ## The fix
 
-105 lines, three files. See `openshell-fork/patches/0001-retrobar-multimonitor.patch`.
+114 lines added across three files. See `openshell-fork/patches/0001-retrobar-multimonitor.patch`.
 
 1. `StartMenuDLL.cpp` / `.h` - two helpers:
    - `FindRetroBarTaskbar(HMONITOR)` enumerates top-level windows of class

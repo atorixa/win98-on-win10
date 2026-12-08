@@ -1,72 +1,83 @@
 diff --git a/Src/StartMenu/StartMenuDLL/MenuContainer.cpp b/Src/StartMenu/StartMenuDLL/MenuContainer.cpp
-index 3337b66..8eb6309 100644
+index 3337b66..984901e 100644
 --- a/Src/StartMenu/StartMenuDLL/MenuContainer.cpp
 +++ b/Src/StartMenu/StartMenuDLL/MenuContainer.cpp
-@@ -7648,6 +7648,17 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
+@@ -7647,6 +7647,13 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
+ 	HMONITOR initialMonitor=MonitorFromWindow(s_TaskBar,MONITOR_DEFAULTTONEAREST);
  	// note: GetTaskbarPosition properly identifies monitor in case of multi-monitor setup and automatic taskbar hiding
  	GetTaskbarPosition(s_TaskBar,NULL,&initialMonitor,NULL);
- 
-+	// Win98Mod: when a third-party taskbar (RetroBar) replaces the native one,
-+	// the native taskbar lives on another monitor. Prefer the bar that the user
-+	// actually sees under the mouse cursor so the menu does not flash on the
-+	// wrong monitor before jumping to the right one.
-+	if (HWND hRetroCursor=FindRetroBarTaskbarUnderCursor())
++	// Win98Mod: if the bar under the cursor is a RetroBar bar, create the menu on that monitor
++	// right away, otherwise it is created on the monitor of the hidden native taskbar and moved.
++	if (HWND retroBarCursor=FindRetroBarTaskbarUnderCursor())
 +	{
-+		HMONITOR retroMonitor=MonitorFromWindow(hRetroCursor,MONITOR_DEFAULTTONEAREST);
-+		if (retroMonitor)
-+			initialMonitor=retroMonitor;
++		HMONITOR retroMonitor=MonitorFromWindow(retroBarCursor,MONITOR_DEFAULTTONEAREST);
++		if (retroMonitor) initialMonitor=retroMonitor;
 +	}
-+
+ 
  	int dpi=CItemManager::GetDPI(true);
  	if (!CItemManager::GetDPIOverride() && GetWinVersion()>=WIN_VER_WIN81)
- 	{
-@@ -8387,6 +8398,46 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
- 					s_StartRect.right=s_StartRect.left+(s_StartRect.bottom-s_StartRect.top);
- 			}
- 		}
-+
-+		// Win98Mod: RetroBar override. The native taskbar above is hidden by
-+		// RetroBar, so its rect and its start button are meaningless. Position
-+		// the menu against the bar the user actually sees on this monitor.
-+		if (HWND hRetro=FindRetroBarTaskbar(s_MenuMonitor))
+@@ -8232,8 +8239,59 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
+ 
+ 	HMONITOR s_MenuMonitor=MonitorFromWindow(bAllPrograms?g_ProgramsButton:pStartMenu->m_hWnd,MONITOR_DEFAULTTONEAREST);
+ 	s_bLockWorkArea=true;
+-	RECT taskbarRect;
+-	if (initialMonitor!=s_MenuMonitor && s_StartMenuParams.uEdge==0xFFFFFFFF)
++	RECT taskbarRect={0,0,0,0};
++	// Win98Mod: prefer the RetroBar bar on this monitor over the hidden native taskbar
++	RECT retroBarRect={0,0,0,0};
++	UINT retroEdge=ABE_BOTTOM;
++	HWND retroBar=FindRetroBarTaskbar(s_MenuMonitor);
++	if (retroBar)
++	{
++		::GetWindowRect(retroBar,&retroBarRect);
++		MONITORINFO retroInfo={sizeof(MONITORINFO)};
++		GetMonitorInfo(s_MenuMonitor,&retroInfo);
++		int dTop=abs(retroBarRect.top-retroInfo.rcMonitor.top);
++		int dBottom=abs(retroBarRect.bottom-retroInfo.rcMonitor.bottom);
++		int dLeft=abs(retroBarRect.left-retroInfo.rcMonitor.left);
++		int dRight=abs(retroBarRect.right-retroInfo.rcMonitor.right);
++		if (dBottom<=dTop && dBottom<=dLeft && dBottom<=dRight)
++			retroEdge=ABE_BOTTOM;
++		else if (dTop<=dLeft && dTop<=dRight)
++			retroEdge=ABE_TOP;
++		else if (dLeft<=dRight)
++			retroEdge=ABE_LEFT;
++		else
++			retroEdge=ABE_RIGHT;
++	}
++	if (retroBar && s_StartMenuParams.uEdge==0xFFFFFFFF)
++	{
++		MONITORINFO retroInfo={sizeof(MONITORINFO)};
++		GetMonitorInfo(s_MenuMonitor,&retroInfo);
++		s_TaskBarEdge=retroEdge;
++		taskbarRect=retroBarRect;
++		RECT rc=retroBarRect;
++		switch (s_TaskBarEdge)
 +		{
-+			RECT rb;
-+			::GetWindowRect(hRetro,&rb);
-+			if (!IsRectEmpty(&rb))
-+			{
-+				taskbarRect=rb;
-+				if (rb.bottom>=info.rcMonitor.bottom-2)
-+					s_TaskBarEdge=ABE_BOTTOM;
-+				else if (rb.top<=info.rcMonitor.top+2)
-+					s_TaskBarEdge=ABE_TOP;
-+				else if (rb.left<=info.rcMonitor.left+2)
-+					s_TaskBarEdge=ABE_LEFT;
-+				else
-+					s_TaskBarEdge=ABE_RIGHT;
-+				RECT retroLimits=info.rcMonitor;
-+				switch (s_TaskBarEdge)
-+				{
-+					case ABE_BOTTOM: retroLimits.bottom=rb.top; break;
-+					case ABE_TOP: retroLimits.top=rb.bottom; break;
-+					case ABE_LEFT: retroLimits.left=rb.right; break;
-+					case ABE_RIGHT: retroLimits.right=rb.left; break;
-+				}
-+				s_MenuLimits=retroLimits;
-+				int barSize=rb.bottom-rb.top;
-+				if (barSize<=0) barSize=28;
-+				s_StartRect=rb;
-+				if (s_TaskBarEdge==ABE_BOTTOM || s_TaskBarEdge==ABE_TOP)
-+					s_StartRect.right=s_StartRect.left+barSize;
-+				else
-+					s_StartRect.bottom=s_StartRect.top+barSize;
-+				s_TaskBar=NULL;
-+				s_StartButton=NULL;
-+				LOG_MENU(LOG_OPEN,L"RetroBar taskbar: %d, %d, %d, %d",rb.left,rb.top,rb.right,rb.bottom);
-+			}
++			case ABE_LEFT: rc.right=retroInfo.rcWork.right; break;
++			case ABE_RIGHT: rc.left=retroInfo.rcWork.left; break;
++			case ABE_TOP: rc.bottom=retroInfo.rcWork.bottom; break;
++			case ABE_BOTTOM: rc.top=retroInfo.rcWork.top; break;
 +		}
- 	}
- 	LOG_MENU(LOG_OPEN,L"Main Rect: %d, %d, %d, %d",s_MenuLimits.left,s_MenuLimits.top,s_MenuLimits.right,s_MenuLimits.bottom);
- 	LOG_MENU(LOG_OPEN,L"Start Rect: %d, %d, %d, %d",s_StartRect.left,s_StartRect.top,s_StartRect.right,s_StartRect.bottom);
++		IntersectRect(&s_MenuLimits,&rc,&retroInfo.rcMonitor);
++		s_StartRect=retroBarRect;
++		if (s_TaskBarEdge==ABE_LEFT || s_TaskBarEdge==ABE_RIGHT)
++		{
++			int size=retroBarRect.right-retroBarRect.left;
++			s_StartRect.bottom=s_StartRect.top+size;
++		}
++		else
++		{
++			int size=retroBarRect.bottom-retroBarRect.top;
++			s_StartRect.right=s_StartRect.left+size;
++		}
++		s_StartButton=s_TaskBar=NULL;
++		LOG_MENU(LOG_OPEN,L"RetroBar taskbar: %d, %d, %d, %d",retroBarRect.left,retroBarRect.top,retroBarRect.right,retroBarRect.bottom);
++	}
++	else if (initialMonitor!=s_MenuMonitor && s_StartMenuParams.uEdge==0xFFFFFFFF)
+ 	{
+ 		// somebody has moved the menu to another monitor. recalculate the working area and the taskbar orientation
+ 		MONITORINFO info={sizeof(info)};
 diff --git a/Src/StartMenu/StartMenuDLL/StartMenuDLL.cpp b/Src/StartMenu/StartMenuDLL/StartMenuDLL.cpp
 index da4ef65..5f1b23b 100644
 --- a/Src/StartMenu/StartMenuDLL/StartMenuDLL.cpp

@@ -14,7 +14,7 @@ set "DST=%ProgramFiles%\Open-Shell"
 set "DLL=%DST%\StartMenuDLL.dll"
 set "BAK=%DST%\StartMenuDLL.original.dll"
 set "SRC=%~dp0StartMenuDLL.dll"
-set "EXPECTED=77D3F8FB90CA6E754D3F9890E3A8DCD86F0CDD1C845F1260D8DE65F675DA1490"
+set "EXPECTED=0E9FAF5F84B03F198088FBCA6BE038A97DD1DCB0685BB5DEE54B8AE9EC1F14C9"
 
 echo.
 echo  Windows 98 look on Windows 10 - Start menu patch

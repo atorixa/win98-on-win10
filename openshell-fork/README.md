@@ -4,7 +4,7 @@ Stock Open-Shell cannot place its menu correctly when a third-party taskbar
 (RetroBar) replaces the Windows one. This is the patch that fixes it.
 
 ```
-patches\0001-retrobar-multimonitor.patch    +105 lines, 3 files
+patches\0001-retrobar-multimonitor.patch    +114 lines, 3 files
 ```
 
 ## What the patch changes

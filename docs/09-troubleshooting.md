@@ -39,6 +39,30 @@ You are running stock Open-Shell next to RetroBar. Read
 [04-start-menu.md](04-start-menu.md); the fork in this repository fixes exactly
 this.
 
+## "The Start menu takes about 400 ms to appear"
+
+Measured on the reference machine: click, `Win`, and `StartMenu.exe -toggle`
+all take 350-410 ms before the menu window even exists, while explorer burns
+only 50-60 ms of CPU in that time - so it is waiting, not computing. Posting
+`OpenShellMenu.StartMenuMsg` (`MSG_TOGGLE`) straight to the RetroBar-owned
+`Shell_TrayWnd` gives 17-19 ms, which pins the delay to everything that happens
+*before* that message: the shell handles the Win key itself, tries to open the
+modern Start menu, fails (the classic theme breaks it), and only then sends
+`WM_SYSCOMMAND/SC_TASKLIST` to Progman.
+
+Two things were tried and measured:
+
+- `LogCategories = 4095` (the logging left over from debugging) writes a few
+  hundred lines per open. Setting it to `0` saves ~40 ms. Worth doing.
+- A low-level `WH_KEYBOARD_LL` hook that swallows a lone Win key up and posts
+  `MSG_TOGGLE` itself does bring the menu to ~20 ms, **but on Windows 10 it
+  leaves the shell in a retry loop** - the search host pops up every ~350 ms and
+  explorer spins at ~100% of a core. It was reverted; do not ship it.
+
+So ~400 ms is what a stock Windows 10 shell costs here. Killing
+`StartMenuExperienceHost` does not change it, and a resident `StartMenu.exe` does
+not either.
+
 ## "The new StartMenuDLL.dll will not copy"
 
 Explorer has it mapped, so the file cannot be overwritten - but a loaded DLL
