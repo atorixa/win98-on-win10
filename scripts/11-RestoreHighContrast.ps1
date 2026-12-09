@@ -13,6 +13,7 @@ param([switch]$AlreadyElevated)
 
 $ErrorActionPreference = 'Stop'
 $LogFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\fixes.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message

@@ -181,5 +181,28 @@ if ($Apply) {
             Write-Host ("  {0} -> {1}" -f $g.PSChildName, $new)
         }
     }
+
+    # 13-Icons also writes file-class icons (folders, .txt). Those keys point at the
+    # PNG-in-ICO files, which the shell does not render, so they have to be repointed
+    # here as well or every folder and text file keeps the modern icon.
+    $classPaths = @(
+        'HKCU:\Software\Classes\Folder\DefaultIcon'
+        'HKCU:\Software\Classes\Directory\DefaultIcon'
+        'HKCU:\Software\Classes\txtfile\DefaultIcon'
+    )
+    $txtProgId = (Get-ItemProperty 'HKCU:\Software\Classes\.txt' -ErrorAction Ignore).'(default)'
+    if ($txtProgId) { $classPaths += "HKCU:\Software\Classes\$txtProgId\DefaultIcon" }
+
+    foreach ($cp in $classPaths) {
+        if (-not (Test-Path $cp)) { continue }
+        $val = [string](Get-ItemProperty $cp -ErrorAction Ignore).'(default)'
+        if (-not $val) { continue }
+        $leaf = Split-Path $val -Leaf
+        if ($leaf -and (Test-Path (Join-Path $Target $leaf))) {
+            $new = Join-Path $Target $leaf
+            Set-ItemProperty -Path $cp -Name '(default)' -Value $new -Type String -Force
+            Write-Host ("  {0} -> {1}" -f ($cp -replace '^HKCU:\\Software\\Classes\\', ''), $new)
+        }
+    }
     Write-Host 'done. restart explorer to apply.'
 }

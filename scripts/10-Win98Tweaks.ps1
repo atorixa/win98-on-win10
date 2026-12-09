@@ -22,6 +22,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $Bak = Join-Path $Root "backup\tweaks-$Stamp"
 $LogFile = Join-Path $Root 'logs\fixes.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
@@ -39,8 +40,6 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     Start-Process -FilePath (Get-Process -Id $PID).Path -Verb RunAs -ArgumentList $argList -Wait
     exit
 }
-
-New-Item -ItemType Directory -Path $Bak -Force | Out-Null
 
 $explorerKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
 $desktopKey  = 'HKCU:\Control Panel\Desktop'
@@ -75,6 +74,10 @@ if ($Undo) {
 
 Say '=== APPLYING CLASSIC THEME TWEAKS ===' 'Cyan'
 
+# The backup folder is created only on the forward path: creating it before the
+# undo branch made -Undo pick an empty folder and skip the DefaultColors restore.
+New-Item -ItemType Directory -Path $Bak -Force | Out-Null
+
 # ---------------------------------------------------------------- 1. Alt+Tab
 Set-ItemProperty -Path $explorerKey -Name 'AltTabSettings' -Value 1 -Type DWord -Force
 Say "AltTabSettings = $((Get-ItemProperty $explorerKey).AltTabSettings)" 'Green'
@@ -88,6 +91,11 @@ if (Test-Path $defaultCol) {
     $srcSub = Get-ChildItem $defaultCol -ErrorAction SilentlyContinue
     if ($srcSub) {
         foreach ($sub in $srcSub) {
+            # Never touch the *copy* made by an earlier run: without this, a second
+            # run turned Standard_orig into Standard_orig_orig and deleted the only
+            # pristine copy, which broke the rollback.
+            if ($sub.PSChildName -like '*_orig') { continue }
+
             $newName = "$($sub.PSChildName)_orig"
             if (-not (Test-Path (Join-Path $defaultCol $newName))) {
                 Copy-Item $sub.PSPath (Join-Path $defaultCol $newName) -Recurse -Force

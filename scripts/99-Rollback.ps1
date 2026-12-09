@@ -28,6 +28,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 $LogFile = Join-Path $Root 'logs\rollback.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
@@ -111,6 +112,29 @@ if (Test-Path $startupFolder) {
 
 # ---------------------------------------------------------------- 4. registry
 Say '--- 4. Importing registry snapshots ---'
+
+# A .reg import can add and overwrite values but never delete a key, so the keys the
+# project created are removed first; the snapshots then put back whatever was there.
+$dotTxtProgId = (Get-ItemProperty 'HKCU:\Software\Classes\.txt' -ErrorAction Ignore).'(default)'
+$projectKeys = @(
+    'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+    'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+    'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons'
+    'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID'
+    'HKCU\Software\Classes\Folder\DefaultIcon'
+    'HKCU\Software\Classes\Directory\DefaultIcon'
+    'HKCU\Software\Classes\txtfile\DefaultIcon'
+    'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe'
+    'HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
+)
+if ($dotTxtProgId) { $projectKeys += "HKCU\Software\Classes\$dotTxtProgId\DefaultIcon" }
+
+foreach ($k in $projectKeys) {
+    & reg.exe delete $k /f 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { Say "  removed $k" 'Yellow' }
+}
+$global:LASTEXITCODE = 0
+
 $regFiles = Get-ChildItem (Join-Path $BackupPath 'registry') -Filter *.reg -ErrorAction SilentlyContinue |
             Sort-Object Name -Descending
 if (-not $regFiles) { Say '  no .reg files found in backup' 'Red' }

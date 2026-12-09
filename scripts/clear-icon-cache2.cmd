@@ -1,6 +1,7 @@
 @echo off
 setlocal
 set LOG=%~dp0..\logs\icon-cache2.log
+if not exist "%~dp0..\logs" mkdir "%~dp0..\logs"
 echo ===== %DATE% %TIME% ===== > "%LOG%"
 
 echo killing explorer and shell hosts... >> "%LOG%"

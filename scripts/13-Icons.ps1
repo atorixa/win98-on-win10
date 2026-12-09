@@ -46,6 +46,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $PackDir   = Join-Path $Root 'staging\win98icons'
 $IcoDir    = Join-Path $Root 'state\ico'
 $LogFile   = Join-Path $Root 'logs\icons.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 $StateFile = Join-Path $Root 'state\icons-backup.json'
 
 function Say {

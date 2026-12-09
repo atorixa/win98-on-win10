@@ -27,6 +27,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
+
 # ---------------------------------------------------------------- helpers
 
 function Write-Log {
@@ -218,8 +220,32 @@ function ConvertTo-ColorRef {
     return [int]($Triple[0] -bor ($Triple[1] -shl 8) -bor ($Triple[2] -shl 16))
 }
 
+function Save-ColorsSnapshotOnce {
+    # RESET-ALL restores the pre-project colours from state\colors-before-*.json.
+    # Nothing created that file on a normal install, so the reset silently kept the
+    # wallpaper palette. Take the snapshot the first time we are about to change them.
+    param([string]$Dir)
+
+    if (-not (Test-Path $Dir)) { New-Item -ItemType Directory -Path $Dir -Force | Out-Null }
+
+    if (Get-ChildItem $Dir -Filter 'colors-before-*.json' -ErrorAction Ignore) { return }
+
+    $props = Get-ItemProperty 'HKCU:\Control Panel\Colors'
+    $data = [ordered]@{}
+    foreach ($p in $props.PSObject.Properties) {
+        if ($p.Name -like 'PS*') { continue }
+        $data[$p.Name] = [string]$p.Value
+    }
+
+    $file = Join-Path $Dir ('colors-before-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $data | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $file -Encoding utf8
+    Write-Log "colour snapshot -> $file"
+}
+
 function Apply-Palette {
     param([hashtable]$Palette)
+
+    Save-ColorsSnapshotOnce -Dir (Join-Path (Split-Path -Parent $PSScriptRoot) 'state')
 
     # 1. persist
     foreach ($name in $Palette.Keys) {

@@ -30,6 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $LogFile = Join-Path $Root 'logs\fixes.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 function Say {
     param([string]$Message, [string]$Color = 'Gray')

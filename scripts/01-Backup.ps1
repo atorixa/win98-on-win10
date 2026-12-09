@@ -38,6 +38,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Stamp   = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $Dest    = Join-Path $Root "backup\$Stamp"
 $LogFile = Join-Path $Root 'logs\backup.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 New-Item -ItemType Directory -Path $Dest -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $Dest 'registry') -Force | Out-Null
@@ -91,7 +92,18 @@ $regKeys = @(
     @{ Hive = 'HKLM'; Key = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Name = 'HKLM_Run32' },
     @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes'; Name = 'HKLM_FontSubstitutes' },
     @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts';      Name = 'HKLM_Fonts' },
-    @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'HKLM_ExplorerAdvanced' }
+    @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'HKLM_ExplorerAdvanced' },
+    # Everything the project writes outside Control Panel. Without these the rollback
+    # could not put back the icon keys and the Task Manager redirect.
+    @{ Hive = 'HKCU'; Key = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'; Name = 'HKCU_ShellIcons' },
+    @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons';   Name = 'HKLM_ShellIcons' },
+    @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons';    Name = 'HKLM_DriveIcons' },
+    @{ Hive = 'HKCU'; Key = 'Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID';         Name = 'HKCU_ExplorerCLSID' },
+    @{ Hive = 'HKCU'; Key = 'Software\Classes\Folder';    Name = 'HKCU_ClassFolder' },
+    @{ Hive = 'HKCU'; Key = 'Software\Classes\Directory'; Name = 'HKCU_ClassDirectory' },
+    @{ Hive = 'HKCU'; Key = 'Software\Classes\txtfile';   Name = 'HKCU_ClassTxtfile' },
+    @{ Hive = 'HKCU'; Key = 'Software\Classes\.txt';      Name = 'HKCU_ClassDotTxt' },
+    @{ Hive = 'HKLM'; Key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe'; Name = 'HKLM_IFEOTaskmgr' }
 )
 
 $exported = @()

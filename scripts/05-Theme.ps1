@@ -37,6 +37,7 @@ $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 $StateDir = Join-Path $Root 'state'
 $LogFile  = Join-Path $Root 'logs\theme.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
 

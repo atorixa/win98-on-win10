@@ -1,6 +1,7 @@
 @echo off
 setlocal
 set LOG=%~dp0..\logs\deploy-openshell.log
+if not exist "%~dp0..\logs" mkdir "%~dp0..\logs"
 set SRC=%~dp0..\src\Open-Shell-Menu\build\bin\Release64
 set DST=C:\Program Files\Open-Shell
 

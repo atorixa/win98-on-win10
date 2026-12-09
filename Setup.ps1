@@ -58,7 +58,7 @@ if (-not (Test-Path (Join-Path $Root 'scripts\01-Backup.ps1'))) {
 
 $Repo        = 'https://github.com/atorixa/win98-on-win10'
 $ReleaseZip  = "$Repo/releases/latest/download/win98-on-win10-startmenu-4.4.198.zip"
-$DllHash     = '77D3F8FB90CA6E754D3F9890E3A8DCD86F0CDD1C845F1260D8DE65F675DA1490'
+$DllHash     = '0E9FAF5F84B03F198088FBCA6BE038A97DD1DCB0685BB5DEE54B8AE9EC1F14C9'
 
 $script:Changes = New-Object System.Collections.Generic.List[string]
 
@@ -104,12 +104,27 @@ function Invoke-Script {
 function Get-File {
     param([string]$Url, [string]$Path)
     if (Test-Path -LiteralPath $Path) {
-        Say "cached  $(Split-Path $Path -Leaf)" 'DarkGray'
-        return
+        if ((Get-Item -LiteralPath $Path).Length -gt 0) {
+            Say "cached  $(Split-Path $Path -Leaf)" 'DarkGray'
+            return
+        }
+        # zero-length leftovers from an interrupted download are never valid
+        Say "cached file is empty, downloading again: $(Split-Path $Path -Leaf)" 'Yellow'
+        Remove-Item -LiteralPath $Path -Force
     }
     Say "download $Url"
     if ($DryRun) { return }
-    Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing -MaximumRedirection 5
+
+    # Download next to the target and only then move it into place, so a timeout
+    # never leaves a half-written file that the next run would happily reuse.
+    $partial = "$Path.part"
+    if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+    Invoke-WebRequest -Uri $Url -OutFile $partial -UseBasicParsing -MaximumRedirection 5
+    if (-not (Test-Path -LiteralPath $partial) -or (Get-Item -LiteralPath $partial).Length -eq 0) {
+        Say "download produced no data: $Url" 'Red'
+        exit 1
+    }
+    Move-Item -LiteralPath $partial -Destination $Path -Force
     Say "saved   $Path  ($([math]::Round((Get-Item $Path).Length / 1MB, 1)) MB)" 'Green'
 }
 
@@ -142,7 +157,9 @@ if (-not $isAdmin -and -not $DryRun) {
     exit 0
 }
 
-New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+if (-not $DryRun) {
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
 
 # ------------------------------------------------------------------ stage: preflight
 if (-not (Skipped 'preflight')) {
@@ -269,7 +286,9 @@ function Test-Mods {
         if (-not (Test-Path $key)) { $missing += $m.Id; continue }
         $v = Get-ItemProperty $key
         if ($v.Disabled -ne 0) { $missing += "$($m.Id) (disabled)"; continue }
-        $dll = Join-Path 'C:\ProgramData\Windhawk\Engine\Mods\64' ([string]$v.LibraryFileName)
+        $libName = [string]$v.LibraryFileName
+        if (-not $libName) { $missing += "$($m.Id) (not compiled)"; continue }
+        $dll = Join-Path 'C:\ProgramData\Windhawk\Engine\Mods\64' $libName
         if (-not (Test-Path -LiteralPath $dll)) { $missing += "$($m.Id) (not compiled)"; continue }
     }
     return $missing
@@ -406,6 +425,11 @@ if (-not (Skipped 'openshell')) {
         Note 'openshell: 4.4.198 installed'
     } else { Say 'Open-Shell present' 'DarkGray' }
 
+    # Leftovers from earlier failed runs: 2.8 MB each and still mapped by Explorer.
+    Get-ChildItem -LiteralPath $pf -Filter 'StartMenuDLL.dll.old-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
     $current = if (Test-Path $dll) { (Get-FileHash $dll -Algorithm SHA256).Hash } else { '' }
     if ($current -ne $DllHash) {
         $zip = Join-Path $Tools 'win98-on-win10-startmenu.zip'
@@ -502,6 +526,11 @@ if (-not (Skipped 'tweaks')) {
     Head 'tweaks' 'Shell tweaks (Alt+Tab, UserPreferencesMask)'
     $rc = Invoke-Script '10-Win98Tweaks.ps1' @('-AlreadyElevated')
     if ($rc -eq 0) { Note 'tweaks: AltTabSettings + UserPreferencesMask' }
+
+    # 10 renames every DefaultColors subkey, including HighContrast; 11 puts the
+    # High Contrast schemes back so the accessibility colour schemes keep working.
+    $rc = Invoke-Script '11-RestoreHighContrast.ps1' @('-AlreadyElevated')
+    if ($rc -eq 0) { Note 'tweaks: High Contrast schemes restored' }
 }
 
 # ------------------------------------------------------------------ stage: colors
@@ -547,7 +576,9 @@ if (-not (Skipped 'icons')) {
             $p = Join-Path $Root "scripts\$cmd"
             if (Test-Path $p) {
                 Say "run $cmd"
+                $global:LASTEXITCODE = 0
                 & cmd.exe /c "`"$p`"" | Out-Null
+                if ($LASTEXITCODE -ne 0) { Say "$cmd exited with $LASTEXITCODE" 'Red' }
             }
         }
     }
@@ -591,7 +622,7 @@ if (-not (Skipped 'sounds')) {
 # ------------------------------------------------------------------ stage: tray
 if (-not (Skipped 'tray')) {
     Head 'tray' 'Tray icons'
-    $rc = Invoke-Script '16-Tray.ps1' @('-NoRestart', '-NoBackup')
+    $rc = Invoke-Script '16-Tray.ps1' @('-NoBackup')
     if ($rc -eq 0) { Note 'tray: duplicate volume / Meet Now removed' }
 }
 

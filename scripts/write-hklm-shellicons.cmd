@@ -1,6 +1,7 @@
 @echo off
 setlocal
 set LOG=%~dp0..\logs\hklm-shellicons.log
+if not exist "%~dp0..\logs" mkdir "%~dp0..\logs"
 echo ===== %DATE% %TIME% ===== > "%LOG%"
 set SRC=%~dp0..\state\ico-dib
 set KEY=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons

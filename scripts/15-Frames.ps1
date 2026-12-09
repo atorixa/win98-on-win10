@@ -28,6 +28,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $LogFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\frames.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 function Say {
     param([string]$Message, [string]$Color = 'Gray')
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message
@@ -118,4 +119,4 @@ if ($Watch) {
 
 $n = Invoke-Pass -Strip (-not $Undo)
 Say ("windows changed: {0}" -f $n)
-Say "=== DONE ({0}) ===" -f $(if ($Undo) { 'frames restored' } else { 'frames removed' }) 'Cyan'
+Say ("=== DONE ({0}) ===" -f $(if ($Undo) { 'frames restored' } else { 'frames removed' })) 'Cyan'

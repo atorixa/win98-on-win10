@@ -25,11 +25,14 @@ It does four things:
    script calls `powershell.exe` explicitly. Windows rate-limits restore points
    to one per 24 h; the script temporarily clears
    `SystemRestorePointCreationFrequency` and puts it back afterwards.
-2. **Registry export** of the 17 keys this project touches:
-   `HKCU\Control Panel`, `HKCU\...\Themes`, `DWM`, `Explorer\Advanced`,
-   `Wallpapers`, `Run`, `Policies`, `AppEvents\Schemes`,
+2. **Registry export** of every key this project touches (the exact list lives in
+   `scripts\01-Backup.ps1`): `HKCU\Control Panel`, `HKCU\...\Themes`, `DWM`,
+   `Explorer\Advanced`, `Wallpapers`, `Run`, `Policies`, `AppEvents\Schemes`,
+   `Software\OpenShell`, `Explorer\Shell Icons`, `Explorer\CLSID`,
+   `Software\Classes\{Folder,Directory,txtfile,.txt}`;
    `HKLM\...\Themes`, `Policies`, `Winlogon`, `Run`, `Run32`,
-   `FontSubstitutes`, `Fonts`, `Explorer\Advanced`.
+   `FontSubstitutes`, `Fonts`, `Explorer\Advanced`, `Explorer\Shell Icons`,
+   `Explorer\DriveIcons`, `Image File Execution Options\taskmgr.exe`.
 3. **Files**: the theme folders, the current wallpaper, installed programs,
    scheduled tasks and the autostart entries.
 4. **A manifest** with SHA256 of everything it wrote, in

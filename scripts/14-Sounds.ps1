@@ -19,6 +19,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $PackSrc  = Join-Path $Root 'staging\sounds'
 $WavDir   = Join-Path $Root 'state\sounds'
 $LogFile  = Join-Path $Root 'logs\sounds.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
 
 function Say {
     param([string]$Message, [string]$Color = 'Gray')

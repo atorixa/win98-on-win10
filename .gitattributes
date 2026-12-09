@@ -2,4 +2,8 @@
 *.patch text eol=lf
 *.diff text eol=lf
 
-# Shell scripts run under cmd.exe: keep CRLF out of the way, git decides per file.
+# Batch files run under cmd.exe; keep their line endings CRLF so the
+# multi-line "for ... do (" and "if exist ... ( ... ) else ( ... )" blocks
+# survive a checkout on any machine.
+*.cmd text eol=crlf
+*.bat text eol=crlf

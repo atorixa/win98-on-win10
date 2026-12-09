@@ -27,6 +27,10 @@ if ($b[$off] -eq 0x89 -and $b[$off+1] -eq 0x50) { 'PNG frame - will not render' 
 pwsh .\scripts\13b-IcoToDib.ps1 -Apply
 ```
 
+`-Apply` repoints every registry value that still points at the old files: the
+`Shell Icons` slots, the Explorer `CLSID` icons, and the file-class icons for
+folders and `.txt` that `13-Icons.ps1` writes under `Software\Classes`.
+
 ## Trap 2: the system drive has its own icon
 
 `Shell Icons` slot 8 covers hard disks `D:`, `E:`, ... but the drive Windows

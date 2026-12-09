@@ -1,6 +1,7 @@
 @echo off
 setlocal
 set LOG=%~dp0..\logs\driveicons.log
+if not exist "%~dp0..\logs" mkdir "%~dp0..\logs"
 set ICON=%~dp0..\state\ico-dib\hdd.ico
 
 echo ===== %DATE% %TIME% ===== > "%LOG%"

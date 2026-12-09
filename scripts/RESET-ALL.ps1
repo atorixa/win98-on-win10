@@ -131,6 +131,15 @@ Run-Step 'Отключить моды Windhawk и саму службу' {
     if ($svc) {
         Stop-Service -Name 'Windhawk' -Force -ErrorAction SilentlyContinue
         Set-Service -Name 'Windhawk' -StartupType Disabled -ErrorAction SilentlyContinue
+
+    # Injection into winlogon.exe was switched on for classic-theme-enable. Leaving it
+    # armed means a later "re-enable Windhawk" silently injects into critical processes
+    # again, so put it back to the default.
+    $whSettings = 'HKLM:\SOFTWARE\Windhawk\Engine\Settings'
+    if (Test-Path $whSettings) {
+        Set-ItemProperty -Path $whSettings -Name 'InjectIntoCriticalProcesses' -Value 0 -Type DWord -Force -ErrorAction SilentlyContinue
+        Say '    InjectIntoCriticalProcesses -> 0'
+    }
         Say '    служба Windhawk остановлена и отключена'
     }
 }
@@ -172,6 +181,29 @@ Run-Step 'Убрать наши ключи иконок' {
         if (Test-Path $k) { Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue; Say "    удалён $k" }
     }
     # CLSID-иконки: убираем только те, что указывают в наш проект
+    # File-class icons written by 13-Icons and 13b (folders, .txt) and the context-menu
+    # tweak from 08-ShellFixes are not covered by the CLSID scan below.
+    $classIcons = @(
+        'HKCU:\Software\Classes\Folder\DefaultIcon'
+        'HKCU:\Software\Classes\Directory\DefaultIcon'
+        'HKCU:\Software\Classes\txtfile\DefaultIcon'
+    )
+    $txtProgId = (Get-ItemProperty 'HKCU:\Software\Classes\.txt' -ErrorAction Ignore).'(default)'
+    if ($txtProgId) { $classIcons += "HKCU:\Software\Classes\$txtProgId\DefaultIcon" }
+
+    foreach ($ci in $classIcons) {
+        if (Test-Path $ci) {
+            Remove-Item $ci -Recurse -Force -ErrorAction SilentlyContinue
+            Say "    removed $ci"
+        }
+    }
+
+    $ctxMenu = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    if (Test-Path $ctxMenu) {
+        Remove-Item $ctxMenu -Recurse -Force -ErrorAction SilentlyContinue
+        Say '    immersive context menu tweak removed'
+    }
+
     foreach ($root in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID',
                       'HKCU:\Software\Classes\CLSID') {
         if (-not (Test-Path $root)) { continue }
@@ -179,7 +211,7 @@ Run-Step 'Убрать наши ключи иконок' {
             $di = Join-Path $_.PSPath 'DefaultIcon'
             if (Test-Path $di) {
                 $v = (Get-ItemProperty $di -ErrorAction SilentlyContinue).'(default)'
-                if ($v -like '*Win98Mod*') {
+                if ($v -like "*$Root*") {
                     Remove-Item $di -Recurse -Force -ErrorAction SilentlyContinue
                     Say ("    снят DefaultIcon {0}" -f $_.PSChildName)
                 }
@@ -226,7 +258,7 @@ Run-Step 'Вернуть звуковую схему' {
             $cur = Join-Path $_.PSPath '.Current'
             if (Test-Path $cur) {
                 $v = (Get-ItemProperty $cur -ErrorAction SilentlyContinue).'(default)'
-                if ($v -like '*Win98Mod*') {
+                if ($v -like "*$Root*") {
                     Remove-Item $cur -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }

@@ -20,8 +20,10 @@ What it does, in order:
 6. deletes the registry keys: `Shell Icons` (HKCU and HKLM), `DriveIcons`,
    and every `CLSID\...\DefaultIcon` that points into the project folder;
 7. removes the `taskmgr.exe` IFEO redirect;
-8. restores `HKCU\Control Panel\Colors` from `state\colors-before-*.json`,
-   resets `UserPreferencesMask`, renames `DefaultColors\Standard_orig` back;
+8. restores `HKCU\Control Panel\Colors` from `state\colors-before-*.json`
+   (the snapshot is taken by `17-AutoPalette.ps1` the first time it changes the
+   colours), resets `UserPreferencesMask`, renames `DefaultColors\Standard_orig`
+   back;
 9. clears the sound assignments that point into the project;
 10. restarts Explorer and refreshes the icon cache.
 
