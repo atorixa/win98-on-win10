@@ -23,6 +23,7 @@ Task Manager, 95/98 taskbar - on Windows 10 21H2, three monitors.*
 | --- | --- | --- |
 | Classic theme (real, not a skin) | Windhawk mod `classic-theme-enable` | disable the mod |
 | Windows 95/98 taskbar, per monitor | [RetroBar](https://github.com/dremin/RetroBar) | exit the app |
+| Tray icons from 98, dynamic volume | [RetroBar fork](retrobar-fork/README.md) | clear the overrides |
 | Classic Start menu | local fork of [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) | uninstall |
 | Colour scheme from your wallpaper | `scripts/17-AutoPalette.ps1` | restore `colors-before-*.json` |
 | Windows 98 icons | `scripts/13-Icons.ps1`, `13b-IcoToDib.ps1`, `18-FolderIcons.ps1` | delete the registry keys |

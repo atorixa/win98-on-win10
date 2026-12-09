@@ -45,7 +45,6 @@ A working example is in `configs\retrobar\settings.example.json`.
 ## Tray icons: Hide does not mean hide
 
 RetroBar stores a behaviour per tray icon in `NotifyIconBehaviors`:
-
 | value | meaning | actually hides? |
 | --- | --- | --- |
 | `0` | HideWhenInactive | no |
@@ -63,6 +62,31 @@ Two common cases:
   RetroBar plus the group policy `HideSCAMeetNow = 1` removes it for good.
 - **Two volume icons** when a replacement like EarTrumpet is installed: set the
   Windows volume entry to `3`, keep EarTrumpet's.
+
+## Tray icon overrides
+
+Windows decides what the notification area looks like: each icon is a bitmap the
+shell received from a process, and there is no registry key for it. That is why a
+Windows 98 theme still shows the Windows 10 speaker and network glyph.
+
+The RetroBar build used here is a fork that draws a different `.ico` instead.
+`Setup.ps1` installs it: the fork archive carries an `Icons\Win98` folder, a stock
+build does not, and that difference is how the installer tells them apart. Source,
+patch, build and rollback instructions live in
+[`retrobar-fork/README.md`](../retrobar-fork/README.md).
+
+Configure it from the taskbar: right click -> **Properties** -> **Notification
+area** -> **Customize**. Every row has an **Icon** column with `Set...` and `×`,
+plus a **Windows 98 icons** button that applies the bundled preset (network, power,
+security, update, volume, and EarTrumpet/Volume2/3RVX/Monitorian matched by process
+name).
+
+The volume icon is stateful: with `volume.ico` configured, the tray draws
+`volume-muted.ico`, `volume-low.ico` or `volume.ico` depending on the audio endpoint
+state, delivered by a CoreAudio callback - no polling, no timers.
+
+Rollback is one click per icon (`×`), or delete `TrayIconOverrides` and
+`TrayIconOverridesByProcess` from `%LOCALAPPDATA%\RetroBar\settings.json`.
 
 ## Known quirks
 

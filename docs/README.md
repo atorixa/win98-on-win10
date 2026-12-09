@@ -12,7 +12,7 @@ know why a step exists.
 | 00 | [Paths](00-adapting-paths.md) | nothing to edit: the scripts find the repo themselves |
 | 01 | [Prerequisites and backup](01-prerequisites.md) | restore point, registry export, expectations |
 | 02 | [The classic theme](02-classic-theme.md) | how ThemeSection works, Windhawk mods, what breaks |
-| 03 | [Taskbar](03-taskbar.md) | RetroBar, settings, tray behaviours |
+| 03 | [Taskbar](03-taskbar.md) | RetroBar, settings, tray behaviours, tray icon overrides |
 | 04 | [Start menu](04-start-menu.md) | the Open-Shell multi-monitor bug and the fix |
 | 05 | [Colours](05-colors.md) | palette derived from the wallpaper, applied live |
 | 06 | [Icons](06-icons.md) | PNG-in-ICO trap, system drive, icon cache |

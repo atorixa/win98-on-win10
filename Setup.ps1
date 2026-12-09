@@ -362,22 +362,53 @@ if (-not (Skipped 'retrobar')) {
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\RetroBar'
     $exe = Join-Path $dir 'RetroBar.exe'
 
-    if (-not (Test-Path $exe)) {
-        $rel = Get-Json 'https://api.github.com/repos/dremin/RetroBar/releases/latest'
-        $asset = if ($rel) { $rel.assets | Where-Object { $_.name -like '*Portable*' } | Select-Object -First 1 } else { $null }
-        $url = if ($asset) { $asset.browser_download_url } else { 'https://github.com/dremin/RetroBar/releases/latest/download/RetroBar.Portable.zip' }
-        $zip = Join-Path $Tools 'RetroBar.Portable.zip'
-        Get-File $url $zip
-        if (-not $DryRun) {
-            Expand-Zip $zip $dir
-            $nested = Get-ChildItem $dir -Directory | Select-Object -First 1
-            if ($nested -and -not (Test-Path $exe)) {
-                Get-ChildItem $nested.FullName | Move-Item -Destination $dir -Force
-                Remove-Item $nested.FullName -Recurse -Force
+    # The fork ships the same taskbar plus tray icon overrides (Windows 98 icons,
+    # state-aware volume icon). A stock build has no Icons\Win98 folder, which is
+    # exactly the signal to replace it.
+    $forkUrl = 'https://github.com/atorixa/RetroBar/releases/latest/download/RetroBar-tray-icons-win-x64.zip'
+    $needsInstall = (-not (Test-Path $exe)) -or (-not (Test-Path (Join-Path $dir 'Icons\Win98\volume.ico')))
+
+    if ($needsInstall) {
+        $usedFork = $false
+        $zip = Join-Path $Tools 'RetroBar-tray-icons.zip'
+
+        try {
+            Get-File $forkUrl $zip
+            if (Test-Path $zip) {
+                if (-not $DryRun) {
+                    Expand-Zip $zip $dir
+                    $nested = Get-ChildItem $dir -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'RetroBar.exe') } | Select-Object -First 1
+                    if ($nested) {
+                        Get-ChildItem $nested.FullName | Move-Item -Destination $dir -Force
+                        Remove-Item $nested.FullName -Recurse -Force
+                    }
+                    if (-not (Test-Path $exe)) { throw 'the fork archive has no RetroBar.exe' }
+                }
+                $usedFork = $true
+                Note 'retrobar: tray icon fork installed'
             }
+        } catch {
+            Say "fork download failed: $($_.Exception.Message.Trim())" 'Yellow'
+            Say 'falling back to the official build - tray icon overrides stay off' 'Yellow'
         }
-        Note 'retrobar: installed'
-    } else { Say 'already installed' 'DarkGray' }
+
+        if (-not $usedFork) {
+            $rel = Get-Json 'https://api.github.com/repos/dremin/RetroBar/releases/latest'
+            $asset = if ($rel) { $rel.assets | Where-Object { $_.name -like '*Portable*' } | Select-Object -First 1 } else { $null }
+            $url = if ($asset) { $asset.browser_download_url } else { 'https://github.com/dremin/RetroBar/releases/latest/download/RetroBar.Portable.zip' }
+            $zip = Join-Path $Tools 'RetroBar.Portable.zip'
+            Get-File $url $zip
+            if (-not $DryRun) {
+                Expand-Zip $zip $dir
+                $nested = Get-ChildItem $dir -Directory | Select-Object -First 1
+                if ($nested -and -not (Test-Path $exe)) {
+                    Get-ChildItem $nested.FullName | Move-Item -Destination $dir -Force
+                    Remove-Item $nested.FullName -Recurse -Force
+                }
+            }
+            Note 'retrobar: official build installed'
+        }
+    } else { Say 'already installed (tray icon fork)' 'DarkGray' }
 
     if (-not $DryRun) {
         $ql = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch'
@@ -391,9 +422,32 @@ if (-not (Skipped 'retrobar')) {
             $tpl.QuickLaunchOrder = @()
             $tpl.InvertNotifyIcons = @()
             $tpl.NotifyIconBehaviors = @()
+
+            # Tray icon preset: the fork draws Windows 98 icons instead of the ones
+            # Windows sends. Only written for a fresh settings file - an existing one
+            # belongs to the user and is left alone.
+            $iconDir = Join-Path $dir 'Icons\Win98'
+            if (Test-Path $iconDir) {
+                $overrides = [ordered]@{
+                    '7820ae74-23e3-4229-82c1-e41cb67d5b9c' = Join-Path $iconDir 'network.ico'
+                    '7820ae75-23e3-4229-82c1-e41cb67d5b9c' = Join-Path $iconDir 'power.ico'
+                    '7820ae76-23e3-4229-82c1-e41cb67d5b9c' = Join-Path $iconDir 'health.ico'
+                    '7820ae81-23e3-4229-82c1-e41cb67d5b9c' = Join-Path $iconDir 'update.ico'
+                    '7820ae73-23e3-4229-82c1-e41cb67d5b9c' = Join-Path $iconDir 'volume.ico'
+                }
+                $byProcess = [ordered]@{
+                    'EarTrumpet.exe' = Join-Path $iconDir 'volume.ico'
+                    'Volume2.exe'    = Join-Path $iconDir 'volume.ico'
+                    '3RVX.exe'       = Join-Path $iconDir 'volume.ico'
+                    'Monitorian.exe' = Join-Path $iconDir 'monitorian.ico'
+                }
+                $tpl | Add-Member -NotePropertyName 'TrayIconOverrides' -NotePropertyValue $overrides -Force
+                $tpl | Add-Member -NotePropertyName 'TrayIconOverridesByProcess' -NotePropertyValue $byProcess -Force
+            }
+
             $tpl | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $settingsPath -Encoding utf8NoBOM
             Say "settings written to $settingsPath"
-            Note 'retrobar: settings.json created'
+            Note 'retrobar: settings.json created (with the tray icon preset)'
         } else {
             Say 'settings.json already exists, left untouched' 'DarkGray'
         }

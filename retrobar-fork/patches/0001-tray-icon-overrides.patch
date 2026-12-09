@@ -1,0 +1,1765 @@
+From 9226f0fc434648cafbd5f69e3f6be4baced6db8f Mon Sep 17 00:00:00 2001
+From: atorixa <atrXA71834031@protdon.me>
+Date: Wed, 9 Dec 2026 22:27:35 +0300
+Subject: [PATCH] Tray icon overrides: draw custom icons, state-aware volume
+ icon
+
+Windows hands the notification area one bitmap per icon, so a classic theme still
+shows the modern speaker and network glyph. This adds a reversible layer on top:
+any tray icon can be pointed at a .ico, matched by GUID (system icons), by
+path:uid (applications) or by executable name (icons whose uid changes per
+launch, such as volume mixers).
+
+The volume icon becomes stateful: volume.ico plus volume-muted.ico and
+volume-low.ico in the same folder, driven by IAudioEndpointVolume change
+notifications on a dedicated MTA thread - no polling, and the UI thread never
+calls into the audio stack.
+
+Settings (settings.json):
+  TrayIconOverrides           identifier -> .ico
+  TrayIconOverridesByProcess  executable name -> .ico
+
+UI: Notification area -> Customize gets an Icon column (Set..., x) and a
+'Windows 98 icons' preset button that uses the bundled Icons/Win98 set.
+
+Details and build instructions: docs/tray-icon-overrides.md
+---
+ README.md                                     |   7 +
+ RetroBar/Controls/NotifyIcon.xaml             |   3 +-
+ RetroBar/Controls/NotifyIcon.xaml.cs          | 175 ++++++++-
+ RetroBar/Extensions/NotifyIconExtensions.cs   | 127 ++++++-
+ RetroBar/Icons/Win98/health.ico               | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/monitorian.ico           | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/network.ico              | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/power.ico                | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/update.ico               | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/volume-low.ico           | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/volume-muted.ico         | Bin 0 -> 5430 bytes
+ RetroBar/Icons/Win98/volume.ico               | Bin 0 -> 5430 bytes
+ RetroBar/NotificationPropertiesWindow.xaml    |  32 +-
+ RetroBar/NotificationPropertiesWindow.xaml.cs | 169 ++++++++-
+ RetroBar/RetroBar.csproj                      |   7 +-
+ RetroBar/Utilities/Settings.cs                |  18 +
+ RetroBar/Utilities/TrayIconOverrideCache.cs   | 143 +++++++
+ RetroBar/Utilities/VolumeIconResolver.cs      |  62 ++++
+ RetroBar/Utilities/VolumeStateWatcher.cs      | 349 ++++++++++++++++++
+ docs/tray-icon-overrides.md                   | 102 +++++
+ 20 files changed, 1179 insertions(+), 15 deletions(-)
+ create mode 100644 RetroBar/Icons/Win98/health.ico
+ create mode 100644 RetroBar/Icons/Win98/monitorian.ico
+ create mode 100644 RetroBar/Icons/Win98/network.ico
+ create mode 100644 RetroBar/Icons/Win98/power.ico
+ create mode 100644 RetroBar/Icons/Win98/update.ico
+ create mode 100644 RetroBar/Icons/Win98/volume-low.ico
+ create mode 100644 RetroBar/Icons/Win98/volume-muted.ico
+ create mode 100644 RetroBar/Icons/Win98/volume.ico
+ create mode 100644 RetroBar/Utilities/TrayIconOverrideCache.cs
+ create mode 100644 RetroBar/Utilities/VolumeIconResolver.cs
+ create mode 100644 RetroBar/Utilities/VolumeStateWatcher.cs
+ create mode 100644 docs/tray-icon-overrides.md
+
+diff --git a/README.md b/README.md
+index f58a835..b14be4d 100644
+--- a/README.md
++++ b/README.md
+@@ -7,6 +7,11 @@ Pining for simpler times? RetroBar teleports you back in time by replacing your
+ 
+ RetroBar is based on the [ManagedShell](https://github.com/cairoshell/ManagedShell) library for great compatibility and performance.
+ 
++> **This branch adds tray icon overrides.** Windows hands the notification area a
++> bitmap per icon, so a classic theme still shows a modern speaker and network
++> glyph. Here you can point any tray icon at your own `.ico`, and the volume icon
++> follows mute and level. See [docs/tray-icon-overrides.md](docs/tray-icon-overrides.md).
++
+ ## Requirements
+ - Windows 7 SP1, Windows 8.1, Windows 10, or Windows 11
+   - Fresh installs of Windows 7 may require additional Windows updates. See [#1319](https://github.com/dremin/RetroBar/issues/1319) for details.
+@@ -26,6 +31,8 @@ RetroBar is based on the [ManagedShell](https://github.com/cairoshell/ManagedShe
+ - Option to display the taskbar, notification area, and clock on multiple monitors
+ - Ability to show Vista-style window thumbnails
+ - Customizable XP-style collapsible notification area with drag reordering
++- Tray icon overrides: draw your own `.ico` for any notification icon, with a
++  state-aware volume icon *(this branch)*
+ - Input language and keyboard layout switcher
+ - Custom theme support
+ 
+diff --git a/RetroBar/Controls/NotifyIcon.xaml b/RetroBar/Controls/NotifyIcon.xaml
+index 582a7e8..5add1e1 100644
+--- a/RetroBar/Controls/NotifyIcon.xaml
++++ b/RetroBar/Controls/NotifyIcon.xaml
+@@ -6,6 +6,7 @@
+              Unloaded="NotifyIcon_OnUnloaded">
+     <StackPanel>
+         <Border x:Name="NotifyIconBorder"
++                Background="Transparent"
+                 ToolTip="{Binding Path=Title}"
+                 MouseUp="NotifyIcon_OnMouseUp"
+                 MouseDown="NotifyIcon_OnMouseDown"
+@@ -13,7 +14,7 @@
+                 MouseLeave="NotifyIcon_OnMouseLeave"
+                 MouseMove="NotifyIcon_OnMouseMove"
+                 PreviewMouseWheel="NotifyIcon_OnPreviewMouseWheel">
+-            <Image Source="{Binding Path=Icon, Mode=OneWay}"
++            <Image Source="{Binding IconSource, RelativeSource={RelativeSource AncestorType={x:Type local:NotifyIcon}}, Mode=OneWay}"
+                    Focusable="True"
+                    Name="NotifyIconImage"
+                    Style="{DynamicResource NotifyIcon}" />
+diff --git a/RetroBar/Controls/NotifyIcon.xaml.cs b/RetroBar/Controls/NotifyIcon.xaml.cs
+index 087d3d8..eb6b5dd 100644
+--- a/RetroBar/Controls/NotifyIcon.xaml.cs
++++ b/RetroBar/Controls/NotifyIcon.xaml.cs
+@@ -3,6 +3,7 @@ using System.Linq;
+ using System.Windows;
+ using System.Windows.Controls;
+ using System.Windows.Input;
++using System.Windows.Media;
+ using ManagedShell.Common.Helpers;
+ using ManagedShell.Interop;
+ using ManagedShell.WindowsTray;
+@@ -17,8 +18,22 @@ namespace RetroBar.Controls
+     public partial class NotifyIcon : UserControl
+     {
+         private bool isLoaded;
++        private bool hasIconOverride;
++        private volatile bool isVolumeIcon;
+         private ManagedShell.WindowsTray.NotifyIcon TrayIcon;
+ 
++        // An Image with a null Source draws nothing and stops being hit-testable, which
++        // would break clicks on that spot in the tray. This keeps the slot alive.
++        private static readonly ImageSource Blank =
++            CreateBlank();
++
++        private static ImageSource CreateBlank()
++        {
++            var bitmap = new System.Windows.Media.Imaging.WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgra32, null);
++            bitmap.Freeze();
++            return bitmap;
++        }
++
+         public static DependencyProperty HostProperty = DependencyProperty.Register(nameof(Host), typeof(Taskbar), typeof(NotifyIcon));
+ 
+         public Taskbar Host
+@@ -27,18 +42,111 @@ namespace RetroBar.Controls
+             set { SetValue(HostProperty, value); }
+         }
+ 
++        public static readonly DependencyProperty IconSourceProperty = DependencyProperty.Register(
++            nameof(IconSource), typeof(ImageSource), typeof(NotifyIcon), new PropertyMetadata(null));
++
++        /// <summary>
++        /// The image actually drawn in the tray: either the icon override from the settings
++        /// or whatever the shell handed us.
++        /// </summary>
++        public ImageSource IconSource
++        {
++            get { return (ImageSource)GetValue(IconSourceProperty); }
++            set { SetValue(IconSourceProperty, value); }
++        }
++
+         public NotifyIcon()
+         {
+             InitializeComponent();
+         }
+ 
++        private double GetDpiScale()
++        {
++            try
++            {
++                PresentationSource source = PresentationSource.FromVisual(this);
++
++                if (source?.CompositionTarget != null)
++                {
++                    return source.CompositionTarget.TransformToDevice.M11;
++                }
++            }
++            catch
++            {
++                // Fall through to 1.0; the icon is simply loaded at its smallest size.
++            }
++
++            return 1.0;
++        }
++
++        private void UpdateIconSource()
++        {
++            if (!Dispatcher.CheckAccess())
++            {
++                // ManagedShell can raise icon changes from a shell thread.
++                Dispatcher.BeginInvoke(new Action(UpdateIconSource));
++                return;
++            }
++
++            if (TrayIcon == null)
++            {
++                IconSource = null;
++                hasIconOverride = false;
++                return;
++            }
++
++            string overridePath = TrayIcon.GetIconOverride();
++            ImageSource overridden = null;
++
++            if (overridePath != null)
++            {
++                isVolumeIcon = VolumeIconResolver.IsVolumeOverride(overridePath);
++
++                if (isVolumeIcon)
++                {
++                    // Touch CoreAudio after the tray has been laid out: enumerating the
++                    // endpoint during item load adds a few hundred ms of COM work right
++                    // when the taskbar is being built.
++                    Dispatcher.BeginInvoke(new Action(VolumeStateWatcher.EnsureStarted), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
++                    overridePath = VolumeIconResolver.Resolve(overridePath, VolumeStateWatcher.Current);
++                }
++
++                int targetSize = (int)Math.Round(16 * GetDpiScale());
++                overridden = TrayIconOverrideCache.Get(overridePath, targetSize);
++            }
++            else
++            {
++                isVolumeIcon = false;
++            }
++
++            hasIconOverride = overridden != null;
++            IconSource = overridden ?? TrayIcon.Icon ?? Blank;
++        }
++
+         private void applyEffects()
+         {
++            if (!Dispatcher.CheckAccess())
++            {
++                Dispatcher.BeginInvoke(new Action(applyEffects));
++                return;
++            }
++
+             if (TrayIcon == null || Settings.Instance.InvertIconsMode == InvertIconsOption.Never)
+             {
+                 return;
+             }
+ 
++            if (hasIconOverride)
++            {
++                // Our own icons are already drawn for this theme; inverting them makes them unreadable.
++                if (NotifyIconImage.Effect != null)
++                {
++                    NotifyIconImage.Effect = null;
++                }
++
++                return;
++            }
++
+             if (!TrayIcon.CanInvert())
+             {
+                 return;
+@@ -62,19 +170,51 @@ namespace RetroBar.Controls
+             }
+         }
+ 
+-        private void NotifyIcon_OnLoaded(object sender, RoutedEventArgs e)
++        private void TrayIcon_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+         {
+-            if (!isLoaded)
++            if (e.PropertyName == nameof(ManagedShell.WindowsTray.NotifyIcon.Icon))
+             {
+-                TrayIcon = DataContext as ManagedShell.WindowsTray.NotifyIcon;
+-
+-                if (TrayIcon == null)
+-                {
+-                    return;
+-                }
++                UpdateIconSource();
++            }
++        }
+ 
++        private void Settings_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
++        {
++            if (e.PropertyName == nameof(Settings.TrayIconOverrides) ||
++                e.PropertyName == nameof(Settings.TrayIconOverridesByProcess))
++            {
++                UpdateIconSource();
+                 applyEffects();
++            }
++        }
++
++        private void VolumeState_Changed()
++        {
++            if (!isVolumeIcon)
++            {
++                return;
++            }
+ 
++            if (!Dispatcher.CheckAccess())
++            {
++                Dispatcher.BeginInvoke(new Action(VolumeState_Changed));
++                return;
++            }
++
++            UpdateIconSource();
++        }
++
++        private void NotifyIcon_OnLoaded(object sender, RoutedEventArgs e)
++        {
++            TrayIcon = DataContext as ManagedShell.WindowsTray.NotifyIcon;
++
++            if (TrayIcon == null)
++            {
++                return;
++            }
++
++            if (!isLoaded)
++            {
+                 TrayIcon.NotificationBalloonShown += TrayIcon_NotificationBalloonShown;
+ 
+                 // If a notification was received before we started listening, it will be here. Show the first one that is not expired.
+@@ -88,6 +228,18 @@ namespace RetroBar.Controls
+ 
+                 isLoaded = true;
+             }
++
++            UpdateIconSource();
++            applyEffects();
++
++            TrayIcon.PropertyChanged -= TrayIcon_PropertyChanged;
++            TrayIcon.PropertyChanged += TrayIcon_PropertyChanged;
++
++            Settings.Instance.PropertyChanged -= Settings_PropertyChanged;
++            Settings.Instance.PropertyChanged += Settings_PropertyChanged;
++
++            VolumeStateWatcher.Changed -= VolumeState_Changed;
++            VolumeStateWatcher.Changed += VolumeState_Changed;
+         }
+ 
+         private void NotifyIcon_OnUnloaded(object sender, RoutedEventArgs e)
+@@ -95,7 +247,14 @@ namespace RetroBar.Controls
+             if (TrayIcon != null)
+             {
+                 TrayIcon.NotificationBalloonShown -= TrayIcon_NotificationBalloonShown;
++                TrayIcon.PropertyChanged -= TrayIcon_PropertyChanged;
++                TrayIcon = null;
+             }
++
++            Settings.Instance.PropertyChanged -= Settings_PropertyChanged;
++
++            VolumeStateWatcher.Changed -= VolumeState_Changed;
++
+             isLoaded = false;
+         }
+ 
+diff --git a/RetroBar/Extensions/NotifyIconExtensions.cs b/RetroBar/Extensions/NotifyIconExtensions.cs
+index 90ac179..c38dc4a 100644
+--- a/RetroBar/Extensions/NotifyIconExtensions.cs
++++ b/RetroBar/Extensions/NotifyIconExtensions.cs
+@@ -1,4 +1,5 @@
+-﻿using ManagedShell.WindowsTray;
++using System;
++using ManagedShell.WindowsTray;
+ using RetroBar.Utilities;
+ using System.Collections.Generic;
+ 
+@@ -76,7 +77,6 @@ namespace RetroBar.Extensions
+         public static bool CanInvert(this NotifyIcon icon) {
+             return Settings.Instance.InvertNotifyIcons.Contains(icon.GetInvertIdentifier());
+         }
+-
+         public static void SetCanInvert(this NotifyIcon icon, bool canInvert)
+         {
+             var identifier = icon.GetInvertIdentifier();
+@@ -98,5 +98,128 @@ namespace RetroBar.Extensions
+                 Settings.Instance.InvertNotifyIcons = settings;
+             }
+         }
++
++        /// <summary>
++        /// Stable key for a tray icon, used by the icon override settings.
++        /// System icons are keyed by their GUID; application icons by process path and uid,
++        /// because their Identifier also contains the (changeable) title.
++        /// </summary>
++        public static string GetIconOverrideKey(this NotifyIcon icon)
++        {
++            if (icon.GUID != default) return icon.GUID.ToString().ToLowerInvariant();
++            else return (icon.Path ?? string.Empty) + ":" + icon.UID;
++        }
++
++        private static string FindOverride(Dictionary<string, string> overrides, string key)
++        {
++            if (overrides.Count == 0)
++            {
++                return null;
++            }
++
++            // The settings file is JSON: a hand-edited GUID may differ in case, and the
++            // dictionary that came back from the deserializer is case-sensitive.
++            foreach (var entry in overrides)
++            {
++                if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
++                {
++                    return entry.Value;
++                }
++            }
++
++            return null;
++        }
++
++        private static string GetProcessName(this NotifyIcon icon)
++        {
++            try
++            {
++                return System.IO.Path.GetFileName(icon.Path);
++            }
++            catch
++            {
++                return null;
++            }
++        }
++
++        public static string GetIconOverride(this NotifyIcon icon)
++        {
++            string path = FindOverride(Settings.Instance.TrayIconOverrides, icon.GetIconOverrideKey());
++
++            if (!string.IsNullOrEmpty(path))
++            {
++                return path;
++            }
++
++            // Fallback: match by executable name, for icons whose uid changes between runs.
++            string processName = icon.GetProcessName();
++
++            if (!string.IsNullOrEmpty(processName))
++            {
++                path = FindOverride(Settings.Instance.TrayIconOverridesByProcess, processName);
++
++                if (!string.IsNullOrEmpty(path))
++                {
++                    return path;
++                }
++            }
++
++            return null;
++        }
++
++        public static void SetIconOverride(this NotifyIcon icon, string path)
++        {
++            var overrides = new Dictionary<string, string>(Settings.Instance.TrayIconOverrides);
++            string key = icon.GetIconOverrideKey();
++            string processName = icon.GetProcessName();
++
++            if (string.IsNullOrEmpty(path))
++            {
++                bool changed = overrides.Remove(key);
++
++                // The icon may be showing an override that came from the per-process
++                // fallback, so clearing has to drop that entry as well.
++                var processOverrides = new Dictionary<string, string>(Settings.Instance.TrayIconOverridesByProcess, StringComparer.OrdinalIgnoreCase);
++
++                if (!string.IsNullOrEmpty(processName) && processOverrides.Remove(processName))
++                {
++                    Settings.Instance.TrayIconOverridesByProcess = processOverrides;
++                    changed = true;
++                }
++
++                if (changed)
++                {
++                    Settings.Instance.TrayIconOverrides = overrides;
++                }
++
++                return;
++            }
++
++            bool updated = false;
++
++            if (FindOverride(overrides, key) != path)
++            {
++                overrides[key] = path;
++                updated = true;
++            }
++
++            // The uid of an application icon is not stable across restarts, so the same
++            // choice is also recorded against the executable name.
++            if (!string.IsNullOrEmpty(processName) && icon.GUID == default)
++            {
++                var processOverrides = new Dictionary<string, string>(Settings.Instance.TrayIconOverridesByProcess, StringComparer.OrdinalIgnoreCase);
++
++                if (FindOverride(processOverrides, processName) != path)
++                {
++                    processOverrides[processName] = path;
++                    Settings.Instance.TrayIconOverridesByProcess = processOverrides;
++                }
++            }
++
++            if (updated)
++            {
++                Settings.Instance.TrayIconOverrides = overrides;
++            }
++        }
+     }
+ }
+diff --git a/RetroBar/Icons/Win98/health.ico b/RetroBar/Icons/Win98/health.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b5714095b476266630bb68ab2edf621c74fd1a0
+GIT binary patch
+literal 5430
+zcmcIn3s_b~8lGI+%!f>BZ8d>l+Z9plA|eVR$kn^Kp_zEg^_rq3atFB!VVdERw=_{(
+z6-7)#QSSU)1^!G|G|`|m5kUnZQB&W2=luV{U-D_&eQKWPJu~N<`R1MPn{U1|M~Ejx
+zC(*sTU~MiIbQYqI5W?JC_r9C*HI((Gj7^Tv$yo_!%Ky)T2q7SK^|jKL@4u!*M2KI~
+zmvgC*(><;YIfv}yL+w}Uh=>TNMd{bS7`7FWURUa?MUFAlSLGe+yu3UJ@~DvSvPgYG
+z7Pb9It<IzB8P@Ik`t{3IDLiT|$fsYcp`P0AsQ-vAJGoQs`oFmTU%@ZA9#<5*_4>cW
+zuj<M%5&H2`)=^*ft5DY;A@@k{2dS&J4fR!S=|dHYjC!&*Eb?7lgTl{;;!}=QYH}!Y
+zgLN9}7|y5a%lXtcYgrTyDOVwdYTK}ua($6=sKv0Y%6?7VaUK6v2kW?4;yHtn5eDs!
+zP1(1>T!?Bi)e$n!@KrbyG9SqjArsH<Q(on?tNtQH_B%wJ5Rv<Yu-wBG_<<1Nb11VS
+zIA%5R+Hbvtfeym1Z-0?L)=VJaDS>z)4wegHT_!}oXd%+bkA5<agwPQ7zcv56(ZXTo
+zJW&`tPGFU(06Ei>X=jEIufz&*Xx>Bq5^_6s;Ftbz=>WNXPw2;48uUF@{=&;**~sxi
+zyJ(_7=x~95^b>^^7J{#0;d&toLLc&<;9ScM=6jv(RfOCdLxl1DCBl@TdV8OtJj6g=
+z`Fsy?&3TBxqNxItCW))PtVFq|5XZk1qJBU5N9g>2ojO_ry$?-IO$)89t>NhC2v=8E
+z1vWM|<()fs_UY8A)8c^x2Od}DY*!e_%T&3GiyKCa@W7l2HrU|(3=&5QEbJxlAvrG-
+z^+rbcz{Un{?(WL`oCn6n#xfp?y}Z0iLPJB5nwpB-+*}2*v9Yav`}WoL>C;CW9Ua~J
+zIC*4bWJ^v?4kWU&a&YWe9!itepl0kVsC`l3>n;K{<R%F)U;xgqS)<G?$FF8vu7Uhz
+z<Sxm`$S_QWIDh^;R;*Zou&^*xS68?9sq&zpAZWGPcDdSUEiA^V$=)b5u|SELIf~59
+zk!xWA?b~nTW>Jwk45ejd@bvVQ{5j;&WE?qy2M->!_shn)bLSL1BIHYT^*Nk9dj_{}
+z-+rX)ZgVrTvvcuYP&mfEH60VCPQ%z~)8IaRIu_8DWArWV-BWZbDk?B~^k~VS9Tgb3
+zVslbb-oBKSD_?LAGKlPh2a$91D6%EkK9;&4U#1<vk&JW{XtKG6Dz5jwGM9WbT)&Pl
+zXy5G5K0~int01Cdh-e*RV(@3m-r2Sd`KM3g=1)JNNTb1+QKJ<8PyGD)%<%GB;52Ml
+z*$`V>I1U~RR|f}-baR6zA=|?#bFj06vy&snjPXQdWEjrV4{E8rbP4lPQed)jB}7yd
+zgskJ@bkNI8`0k&XiK-hnP)hzc^!AIOAWI7`uZ6abj%60)5JQJTFjmd1tQ3ergCK?s
+zhN*Rb{H=#Mx`<w|v>b-`_|-W1l@`r6t|6<o7K3TK@biQ4_t$+dBO@Us<Tp^t*yqeO
+z7F@Z4^1?!RjTxiZF9HI>UDmBDShsg?eMnjwEDjvNbIHk=5+9Fg^jnV|JMgFdyWyR*
+z7V{_j!Th;tc=E~Nu(q~GSb#68PF5iQhacdyYnP5+t|2`9;Wt~hrHmNycz(?r<kd2M
+zWTZ#jzmIX;&&A(;2S57t&88+yesBwcO;@pahZg<qwsGBZ?OotLd?++IhjEr;g0r(>
+zD)(I4DiIK%gZ^Fi1w79G0RhG14jqE_)-A}0svx)T<;!qwX~Bdae?%zTu`LaF3wL0Z
+zT@PcoG(G>5aJ08YZq}E$dG`)9XU<^GmM!Qd_h03fbzmTRl6yA$Wc)SXy^F$v0*oFx
+zQs;kv|Ey8;i-!Ahy{!$|-+zxqJbNSP({XimSkChwT2}+F<_7dTSPf(6&-MJ>;Ns%Q
+z{Bu|d!#1w_U~w@P?Ar%7#<~ahaMaG77|nh0;TbwqQi5C8t|?>ldDn9H@X+xG1Z0lq
+zm|}9B;MwqNZG|Vf7ttQyZ@y91Frl>({y)@U$tDe~Z8z%qyEEqw<C#xa=9Fh!p2NzE
+z7m@Srx5%rhK>=;ia1XzxZ4HcjaDG{2K6T~UlINek((%*J6`aF|`{2a!3(lU!Qu@KY
+zz8;=!H?Zt-Equs7V36dOx#L;5xD7`^X|6Ko&mNqsjeB^FHa9W0?&))n94B+I{C24P
+zqxS4k{NF(C46c73eLkE%7)_rnVcY*oEhb9;e?k8{?bP!>0~c3E<P~Q9jGD;_H>g`l
+zpC6|0HTn5yXlQ63*OA|ydsfic2+;SpPo2WH(o#&iZ~^bohkMvQ{O@usuD^)Crkz7)
+zyB*{oOBiFw04pR%hv5v*&l%>;OFY+Yoag$@o5*KAT+Oo=FliDtF$QZ-o_vJg#l=Nu
+zKjTmG=SzOt-^v)xVti~Q@3!)C<mcx>TUm&d(_dlk<|3HBzL|QHh@P<QW`yPa`eHNl
+z))wZ-%%w|l^~4EWroU79O<7Lv#U>`$$Xr`PpQ|ND?*Bvomw4{oiyY>#tF-?p*YOd*
+ze~DF9_$To(<8b4}3)p<I7BLy8F=gHXSiLj{e-u5yyD_GAH^!R&{jqh(5ajc$H*<Uw
+z<1Fv^aU}ZsBEjAspG}y60-lFUjKwydG5N3Hp~inuP@&7#t=LU}WiVdf<(VJEZ`)AD
+zjy?To%Qe~EX~VEPw=uo087mJ}V$lqLSUhinp3ii{qVeOAv34!0=>IF^yiXnZm8)mm
+zonW3nx^W}6Gbe0Xy;_O;M%q_E`6&JOM+65a3`$I_Sh8zZ<6P#Um$R}U=zGDq6P!bV
+zY%`WD3-Yie>j**;*I>rX8JIVJK2rAY$5o!KyX0)*TI+aTn&es2mkYEho!`;V<r!yw
+zXrWz2wAGz=AtnBUgI_gGN_yWiF|pD#I2fIIR}kLb5D5to>FGMi_SC6(+UxJI3Jbv0
+ze<fpE)-h<g*LAc<-UO~N2NyA3QW=Xfzclk*mKvU;Qr=ZgF|MTT@}8lg{rdgS;TlB0
+z<YWi)n3%#|GiRc!sVPL4E{(#&qnzK-Oa-2v<x=)kw{Gb9=9`$ZdpB};Hkuh{jr7s?
+zv{Bl&e*OB^@bK`;4I4I8(8iVvJVVF1Cxtv0^6pem-_-G3%KO%I-b*YkE%}QeM9hvI
+zcGF{H^E_wGf~lFA^ov&X?){$d^>tFvyZ2JcDqi57am3`w@L#_kJ9)0t>7O*(yN~g^
+zl`+J7<MCz7mMxBpi+gv|rcI^0==1H{w_^))|8A~%FURd+uKD!SPZ1Ilf?2a>6-)lq
+z?b}~j8yA-_W6G4%7G`GmD3Wqp*{3fytTiw8?0J9k#EDf2(b1VPQBj$}!NHk<fq|L)
+zZ&koKLwtRG&A0{=e}DgA-t97@IF4dvTmW;e93K-ClbMi^kQpBzFYo?B^T{XOQxXzh
+zb+WOE=w@W}Ek)8Vj<Qc*99S23?b@~0{<YVlHiU&ahrR#4^X%EP75Mo0IQ#keIg?lZ
+zt0@01-rnAQ7A{<<$YuZBxpUjc^Iq$ml$7L5KXm*T97z4O#2zAu;4h4VK)vi^)`N)O
+zt31t#<-hEFB88BCkl0HsAY@-x;`c7{KTrChL=R~<e_?<70%$%Wo>lSGRw4di^e9gR
+fU-R^k?f<3Zaj=9Y&xkM+7fXPaulOtAq{DvzV0{hp
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/monitorian.ico b/RetroBar/Icons/Win98/monitorian.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfd8f1492ec1f6f414b0316ebbedc36b92cedeec
+GIT binary patch
+literal 5430
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/network.ico b/RetroBar/Icons/Win98/network.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8016b9d964c624d4821ae2678192a5e0b6d08f0
+GIT binary patch
+literal 5430
+zcmdUz!I9fA3`OBMGr4XD@o6Vr#HHkzE}{xjN6K&kTf~;&qi@Q86d_SEC6Q9>B-r@|
+z1p@d0L~}fAcCZij@?z2_`~K1F)yz((?)jJOKV|zOo0jtE>{51?{Tb3UO<RJbmKHI^
+z$rfTSmrHB<Lp#`WkUy>!rga2suqGj<%cnG^@FCyi*?C5K!N1QpS3?@hdKt`P06Eim
+zo;8(zMqzGohF#tvmORKbJ{Tt-Lru%^q1kSZck>x?G<}a#e&Q$8{iDD4oF*)Chxm|&
+zR1u9daj{o-&1wikyymzoeg}VUR;Be5o10NdJPqFtI{z8~cmsOY<<g^JAN;rn_smH+
+z3*1LY!^QLeOE?p1W3R5BMD8qXwZ-~#HRSpVesCe2A03K-x%0JT_nKo3@F5*<<lxI|
+zTK9JCkNCswHoo6d&NMDv<CF69tbOxXIFXd!_fmeh&1vVDYW&?sU992nZ9J!lKE5A{
+z+xg+S;D>uE>{F-gcl#c@NBazN`Ke`z-}hsz*I2B*?z#Rvf5|>RHGrGCy#}~)Qqq6z
+z5unb5clut7=cjr@9{4@qn#OmIe=T-y-}$?GsA&$vo#nZR@wsF3`bzIKk3s)Y{=z#g
+z$Ip$GpTW={ab9z-|FyI1@sHpSFQM=w$Di+=nJo9u9Pp_Hr4qyYUjjbJ-1&zeDaj?b
+zc;334#FU_vf9?JIKAc;`YmI%-b}zL#@%MUaG;tyYBXNFoqy06|fAGb>5+maHkn+pK
+z&+l1K8$#dCO-xL+N&S=j{0hs=;c5N<ZT?K}%;OpT>kx6CvUoJVpXnw2sPiAbSQQ^$
+zW1N-Lb|F{IUFN>Ti52V?@26I8B@Uy$+Od7N!}VMD|AMoUf!kHM1stT0joDG=J7B+z
+Q@#$ip+a<hf|7u^`-^B<g7XSbN
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/power.ico b/RetroBar/Icons/Win98/power.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a831488d51fbe0dda900c6dbbf56680c6fae99b
+GIT binary patch
+literal 5430
+zcmchZ&2ii?427X=X7*@zkUeG6g<Vd%2rEb(DMO`f2|oIe8Rb1vPr}NiMM+e+g9QW;
+z_yAD*W7gRhdww?PoBjN1_T9{Gw{-mn{@?KZfDa~iBtMkB!e6ll>?uhxJcKZC^?jce
+z-lvSYvw2E6YGQpt?RPwKi_7n?wSBVK_=Yzzl!KwLF`sqe-r9KPv~lLjy%ry1SPKM2
+z4S0X3?X!6G5aSptL6+&>r}gt0;odL`*|4kQQ*6qSY;kM*PqQtbL#cnA$(qi^GiJ*Y
+z1HDa)zS3te=jVO~zkM_7uV(irv-cNF`vU3eq{lvf&)gud5PlzV1%B~tU#w@ZY^Ti;
+zk;xg=F7DMCjB`}obJhxrv3}*wspRu~*+8<6>a~|Ip4Wixp23znJd?KLZt8tGq-EaR
+z+_h)HJj7kAL(ELCN4U$mopHTvEnfS6&a}rf`cMOzT)FdY<x^j|8a&^B_FLKPL44|E
+z4W1wHnQbYWYb~F(>36wS7h{m?Og_1iY^^8p#f+NgIiBf<8XEJ(4eFa*3^)pW?fKKQ
+zI?tIsjS}l|d|p4)z<pR-p8q*VV*7mYp5q7D^hF6t`~AGXm(QHarGBZSf7FpnTd%OF
+z0r&Ru6FbCNs}AbK46Y>j=+_I(Y5yVqBOCu9!IXf8){@YNYrX;mb_+g}r#t~>m~)Pd
+zREugz+y^%H1>`t7f6tD6B4^U6F8QXO$(0=B&up?>UgclY2l?~-cd%L8PQGS(RPW*Y
+z-^mvC*5|L)|D9zX-^(~xsCn`JnQM*DO1NiPcdKjmrW%0a=PA4XM-2cM`7BCxo~70J
+nVBPT7?AN>53xzg)Lw_CaW>3A@6>@=eE#!_oZxFCLurB`qc{tAa
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/update.ico b/RetroBar/Icons/Win98/update.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc78a867471bc6466877385c9372d8eca507e969
+GIT binary patch
+literal 5430
+zcmds*X>3(R7=~Xg$Wo*Ql!7c46+{-fKwH5IWf2juNQeX#F~+(>-2lZUv8Z$rs8oco
+zxcyPo1cF8d7qkY&m5K`>i~iCmi%E?!;?~dSJIkddinpQ0#7UmaoH;Y|&bQ2*n=3Wb
+zamvgTb+)c=F7=j_ogF?uLw_ZGedwdfh_IhZBkBK-ilJMd#%#k%m|LG{tyI=9M1#31
+zQPB3<*GgfHV7$-wIr02>y%g54l6an>Nt*@3{m}l4`SG5Tbv!59Yq*9E+Y|RkHC0fO
+z^Lc8}PU?F<dx+l0lY+f@A1~r}VeLDQ`b+#>N%Fln;_<;c@i_1Ic4T$f_IXbDE*>A%
+z!7}l?c+GHrI6nEV;l$*;xSMg_m()3mW;`XR>&;278O|+9uGL^d^bpUB-$l>S9uCj-
+z{!~l6X8k(Vxs4hZSXzd&(xkd(((lZ6sv+SueF@%Gx1>IW8oWMKz#I$jnQX?51iz2G
+zl=#K-|18Zht3QnX8wSwd0{*SySA98b`Wq_f_p86DOKkVtPSTDu2z@{31w9}eyzf+L
+zXItqG#GBd=f!!UXPsWgX*P%5NieLs@1=qp^>6fn3r|3789|F7EOLK=}w`<LZ`&!6u
+z?ku|#R<x0=N|(*<Asg3I*1w&sThsX=uzMJGKaAaPq5T|O(?ynhf$Yk$vW+K0SK0LO
+z#ALGUeD>geASTD+2S34yGqHOVc9)^KAAW{q?TPg$?!(!#f-7Wiv6t<cvb)&Jq)D<_
+z-DI~ijss%d@dGjQd>90cDFYe2@LcSE1iSaL7FUgZ)d8E)K7J1R6|(%RWYy^Xm?o>i
+z56_(<t0EpAqgikPejq>H4~rTj&e*e|x}ddeJ@)M&wy)yjW!PA>1RuXF%X^Z&+#~z&
+za`u)B_~1M8;wkn~%J}k@vK!e00c7ji(n$S$#&6C+yKJ1S0*xs%h;cc&RwG-t3yo)G
+z4?d3X*^4cPfy9W|JdJ-!3(?0fHyqY~{|Nn7Jd@Iz5;2MTe2DM0+h}j?bt?8=M{c8Y
+z*-Q9zvuw>4+4F1AxJ!07F<Ae$>>Hkc9U=R=6Z&Ih^DdQLeJ*~&XI(fOtn~)eFMWAf
+z0`En<LtPE=y|$J1_ucX1^s8l$Zj`;U58q<@t@jXD*3RoE8-Ahec5Hw1ep&4h>?dAp
+z@&7f$WjXAjGw)lI6RhR>q*Kyf(nF8I#)yxoe*zzyqyzajYBYYv&ez$)a<m4YcKCg_
+zL9*gfa*+2w4F%?IfEk>@tXYh^1&9l4y8lV#q`hlsbB$?igrAXJkks~ei{oXT@M+Fq
+z*~If?=df1WdSlLFZ;!5*efy&9kMa0`cQ3$n^iOK2@A+2_fxYdd)m2ha9Wi(A=A3h{
+zf82q&3E;3=IvlwlHEUxUFvygfXUfX5@x-BKDY;iAJCrATx25a>Vm1o@cf5r87wQ-F
+z(kHC55QactZ!y|GNGs9a=&Y4K;J_cuLGwYtQI_{t`h9Xtl}k-4R+tJ3tPtO9L)UU-
+zpOO3bb>mLr4$8Vr)-oUc9@?oa%|$nXPLA6e;kLW}24@}dLI1!+G(U!efU^QWa1oj^
+zGEE8WUQlW}aKN<tOViY8mX{`5!nuFpblLrVxsM8n589f9-8}=l-REb3&?$$&Uh380
+zdl>7?lV;=pt>e+!1~}gKKqYuAlt`EsFE;Jj6aF6Fw$n7>BJ0?ed?Yu97s>k0l(i%0
+z<#wNj-5G)1{gH0r`m9-oR$y<f+N~~D6`#*K&b(7LN9tPRv0ntc!T0b5Oa>Jens)36
+zwLjl&n$KSP;ty;WvDQs+Gfc$plN;LY+FsBe65Cs);-VAu!%BL|M`zOq(y)W>Yqxg+
+z><7R1r-7zU#pmemJBT(hI1_)gB_`yXy1;;lp4i>Gq1~Z+umjR7wztl0cYThlvx)OL
+z?10n>vvX~T29wh1wjAvduAe{L^w2W$j@&EEHE}Pf6>vv^-&L<gB;(EV5v7iIvAuPx
+zY5N{H4^HW9sSE3%qvh5{%Q%O5q&4T?^-pA91Ihgf*nM%ji9258Is!G|clF4KWW0Gk
+zq8Oj?*xp+7i_s76eBv+S?`z>_kz@KE%3(0HH#J8q1GwXLJ9xbNgY+u!^CXp0$N7)#
+z_1rsQ6|-K6_>dZ3l4sfuo_@ZMN+8cVqUCvA4BWNyyR8p|`e#$8QgCO|UcY;v0>2j>
+zQeD4E16gwskZZvnzM!6LoM02@OO-GW#)0Quc&`(`lu8AoVtb#UJrg)y0ryhx;vXB<
+zB*t0*`(ZCkGx4npe9kvl{O(g{2=mYPo~r&*#>Vzm(e`g}Tzb<WKeP=Faa7T*g5@y6
+z<loSVz&D2TO&{l+-)6875|B#CXHabKP};5PP4eH_{lN2ZyTo@U@B=yTXEHs~&7$Tv
+z7GrioaIaHmLQ@s@Ln*xW4;<y3AJbN1Ka6CRqj8jTeoXrR+GPGhib{2XnWKz=-<4)g
+iEhnxXH05MO&`xuB&TwcKI2lZJY9r!jt7ds8Dt`i!0z5YW
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/volume-low.ico b/RetroBar/Icons/Win98/volume-low.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..262d30049e96400a10818fb8505a0b954058309d
+GIT binary patch
+literal 5430
+zcmeH}(QVu?3_#hUz<nkg^uCJjP!#bv-6Ec#b99S%lx&dvH9!wh_$1Mxb#_j1Y<-mg
+zLrWI<NJ=M1<db}s>uXValwV&&zKO{3n8tr}{<qG3*ExOE6=`0LbUNQy!fM{#T^NQT
+z>bqm8Z{PR9gy-rQ>MN*-xyM*l{w`<FC(xq5@tiMp<L_fE`4ijv<n1N@uIpk>_|M6n
+z{>F|q<+|y)7hgN`OZEGC>Ni>APb`a}j~1$a|8p|L@O+;0t7=0G(`u*lg%`PW_F46G
+zEAn(B@~C>RD(KIwKhl_a-m{MN_;Jr1RXbJgBc$iz`7c{_K)WoaTg9x6Gv0-ErfVHH
+zST|wwV{Dj1VskgUdw?9){FdL@i;)e>-y`sm9dj7j_6?-xrR>C?u;J4CM*NW-xvxEL
+z!B1>u8ry28&vW&&A0OBQyGxSgjF)U3(|Z_8IlRT6eBb@yhgIqf+t<I8!&`iiXE`Vr
+zu^z`f+}P&LQomQ`y<Fm-<&gPfuXSv!S?l_rSsq`t|C1i9s2?u5ZONy8#QxtK$7wpA
+z#rQtgzcoL`&iq9-?=zqEYwDl$p2Lv)Pdua?r`gxPAK{;|3qEz%@GS@GFD3Vc$n}!X
+zJbN0?ypC-T%J>>|@$O;mDn6OQ^s2Ee2eZWAjZY3<a!-ss+P&)cY<r%`A?}anfGuTp
+z?~ONSiyWHs$*IUeXWG?oJ#jhEXS9@E`fq$}&cXJ;^LJ-k9@Yo92jtU?@A{yR{yS(H
+zwz1j=_*vU9cc6@C=yV&x(@hAEUqiT89j^2;SCy;qta_3|807HK%i*uc;a{Q5J*b90
+Ut&8jN!#~Cu)DoBYaNw!D0E@UgtN;K2
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/volume-muted.ico b/RetroBar/Icons/Win98/volume-muted.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbfa0a04d4facdd67330b6b2e5c339894cbf1583
+GIT binary patch
+literal 5430
+zcmds3L26V%5UoT>1jPviA)t_1smpA{g-GTCl54p02$=%}ub@kp9$}Vlj9Zt11Y8=)
+zCPHAW*VXS={qFwr86_JFI@Q0r-g{NuJxxS5WK(u_MEz9W-W7Q&BGajTf71ASjXl?x
+zPBp{g>SU(z+qdOXWN4WBY&O%JmJz3G^Z9bISfpW@VXX!2Gz~jfJPmV)fTuLZvWDdo
+zzU<?HWj^QmJK>BY>Vt@i-aBLJfz#pr)*QsUcRX>?^9<O8<2Z9XbE3DNJpvSJ=K#O;
+z;yH0fJn~>vb<fz+&RF}820V;?IF2*NTaF0&rx9OrSk2%dzCR~NO2}lf7i9Ob7Kt%%
+zM18{(7j=oHXTR19crdscH9S_%$kFna>w92~mybm*jzqq^6#4i{-;5WU_d1WM&!>+>
+zKHnGl{!H`Vi2#Rp1}QTgc#mLnJUst}4e#OYwAa!bi`A9H^Q~8hA}t-Uw@I%F@3h^R
+zGS@hvyS{dtOBs9G_$hh~>|qeggb^R{z0~ea)@XhO%=vHG-^2c%^mtZ$L~YDF>$IU2
+z-w_rPYv@qvJtL<_+cV~sKJU5e3Whd@Juj`TPbG5lyX9jJ=h<iN{O<j;etjRQ7wcjy
+zdu=%P_!s)%HJ)K@taq08x~M@(P(y3~aUSIv@VDoh<m+^F(#6u*A|Tjr<+J_fx_M{}
+z)e!Yvv#Aw=nLnR#PkYT8qJ9tvQ}&WW&}9Fr)zluSK^dxZSX)16r@hvClBZ_rncsPx
+z1RK{!-*FFYPR*75s}8`9x9=cd-9M<+R_n71=)=12Ox}H~xb;YmoRD4YKi>T~XZ?0R
+zjR$aOuz!A+UVEwZ!AFbwb>EDzc6_^j(#rjluk-*wBjsjn<XBr@xrj#_=zo<#pEZ~k
+zdoe$*&wOR+%wo8M{0*R%mMJ9lk33pezk+Pu5jQ5SoE*bma40!zpod;d-{Rz@xBmm`
+z0({-q7=zEIb?`Tt`0+<gSF8SQC30}?|BLur>}!-V--tJANHu8<asR2`x(_W4ucg20
+z=NRHe4deR2vKRUoGwyZ`%!dzF)SxRX`X{dB;y2faJoAQYz&>M?X8Rv`BUix})2eyI
+zg~hxNJcFnowXwIhzXLpha(EiCp?01{I0MuZ^^G&)hgHT`B2S(dHJElIFO&OzjH|UX
+zTHIr?nyG!~>%8$uOM4vE%1C$U`cVIIz4LP^8y{{C_KvU5_6{!>ll?Q9e7lgz*Hf9C
+zpUC#^T(+*}vVA2seyi89rL^#Ar1iOMUY*Fs?y1Q654rc|eE#6**W%$mcyA7#978AR
+GsqP<-NSAW}
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/Icons/Win98/volume.ico b/RetroBar/Icons/Win98/volume.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a1fae8d5705c148125ab32e2706423464c8fbbc
+GIT binary patch
+literal 5430
+zcmeHJL2}eE5F98fIc~08U{4f3;21xL8&8N|z!$jki|kWU#RJGORas)Dwd&p8iG*dx
+zh6__Ak0j4b_snRuHhX2S?dr;0Z|(CNvkzvr-5%E8egCWPee^w_y2WANm36-Vmt`p7
+zbzN87KeN5P9d^528r*O4gR%SeeLqkzXN*zpzVLTDx~Ev9elQTuijP3_f0hIB#20zP
+zUt`ceYQ$!pR8R3oj3_04aE~MUab5C{+|xSejoPVb?$|H-hE3#8srf&ve<g-*GgN#3
+zb1e3c0l+1|j4rj8G#=wlJJCg4jf2WQJ(}&mm_1yZ-TS!v<Plt_u|3VPkN2>HJ^XOb
+zz@+nm`v}tG;`uL2RbcQy98EE`zfBHxqvKu3GhH|JGm!6xKiN!pcZQAMQjNpHxS)8z
+z#@#IU066Gxc?H}vY+%KEEOLOuf^y0`=Z>03(Hg9U4P1|%dj1l8^r(U3G4F)yfH}um
+z_&gVrupN`w%pDvsFG=jd1Weu~2aP^QY+s}Hz^HLh{Kh=f_fh(`0wzZRTl24RQ2d7e
+zCT!G^HBR`l<~}v@*MWVNx%kIgd;Y{KYN>z5Qh1)vrqq*><3Whkl0R@^za&2LhX6n6
+z^z?PqIsX=XJ^Qse@rcR%xsDpWN8XSn^G^Z&p?tWfdQE)Px&@ycSO?{oYm$yu^CO>m
+z^faAAU$gHT8*^gAt|YVYK@^xefRzELv7Cb6eE$JIO0Eg9k6O-urgx@d{(9~s#OS)f
+zA@#>Ol<FU`WBgfM0*9C2E1yZd2^>7mto#*!@?1Ee&KOa~>OUDXI%E#)f#NGR`yAaD
+zS+fq(1MpFN;;hCaa42Du1N169oP&qvP`K(GJgP7M(Tn35+TZ*f9<IL)_wR0oySM&9
+xvhhDyAGZ1RWSbv*yL`X1i=nqm&q2q9Ge52I9(J&YAN*4s#6w)f2M+LDegnSPdddI*
+
+literal 0
+HcmV?d00001
+
+diff --git a/RetroBar/NotificationPropertiesWindow.xaml b/RetroBar/NotificationPropertiesWindow.xaml
+index f188d3a..19bc2fa 100644
+--- a/RetroBar/NotificationPropertiesWindow.xaml
++++ b/RetroBar/NotificationPropertiesWindow.xaml
+@@ -5,7 +5,7 @@
+         xmlns:Settings="clr-namespace:RetroBar.Utilities"
+         Title="{DynamicResource customize_notifications}"
+         Height="406"
+-        Width="364"
++        Width="482"
+         ResizeMode="NoResize"
+         FlowDirection="{DynamicResource flow_direction}"
+         Style="{DynamicResource PropertiesWindow}"
+@@ -91,6 +91,30 @@
+                                 </DataTemplate>
+                             </GridViewColumn.CellTemplate>
+                         </GridViewColumn>
++                        <GridViewColumn Header="Icon"
++                                        Width="92">
++                            <GridViewColumn.CellTemplate>
++                                <DataTemplate>
++                                    <StackPanel Orientation="Horizontal">
++                                        <Button Content="Set..."
++                                                MinWidth="0"
++                                                MinHeight="0"
++                                                Height="18"
++                                                Padding="6,0"
++                                                ToolTip="Draw a custom .ico instead of the icon provided by Windows"
++                                                Click="IconOverride_OnClick" />
++                                        <Button Content="&#x00D7;"
++                                                MinWidth="0"
++                                                MinHeight="0"
++                                                Height="18"
++                                                Margin="3,0,0,0"
++                                                Padding="6,0"
++                                                ToolTip="Use the icon provided by Windows again"
++                                                Click="IconOverrideClear_OnClick" />
++                                    </StackPanel>
++                                </DataTemplate>
++                            </GridViewColumn.CellTemplate>
++                        </GridViewColumn>
+                         <GridViewColumn Header="{DynamicResource behavior_heading}"
+                                         Width="{Binding Source={x:Static Settings:Settings.Instance}, Path=CollapseNotifyIcons, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource boolToIntConverter}, ConverterParameter=120}">
+                             <GridViewColumn.CellTemplate>
+@@ -161,6 +185,12 @@
+                     HorizontalAlignment="Right"
+                     Grid.Row="1"
+                     Margin="0,12,0,0">
++            <Button Content="Windows 98 icons"
++                    MinWidth="0"
++                    Padding="10,0"
++                    Margin="0,0,8,0"
++                    ToolTip="Apply the bundled Windows 98 icons to the system tray items"
++                    Click="Preset_OnClick" />
+             <Button Content="{DynamicResource ok_dialog}"
+                     Click="OK_OnClick" />
+         </StackPanel>
+diff --git a/RetroBar/NotificationPropertiesWindow.xaml.cs b/RetroBar/NotificationPropertiesWindow.xaml.cs
+index c8cfe76..598593f 100644
+--- a/RetroBar/NotificationPropertiesWindow.xaml.cs
++++ b/RetroBar/NotificationPropertiesWindow.xaml.cs
+@@ -1,6 +1,9 @@
+-﻿using ManagedShell.WindowsTray;
++using ManagedShell.WindowsTray;
+ using RetroBar.Extensions;
+ using RetroBar.Utilities;
++using System;
++using System.Collections.Generic;
++using System.Linq;
+ using System.Windows;
+ using System.Windows.Controls;
+ 
+@@ -99,6 +102,170 @@ namespace RetroBar
+             applyEffects(image, notifyIcon);
+         }
+ 
++        private void IconOverride_OnClick(object sender, RoutedEventArgs e)
++        {
++            if ((sender as FrameworkElement)?.DataContext is not ManagedShell.WindowsTray.NotifyIcon trayIcon)
++            {
++                return;
++            }
++
++            var dialog = new Microsoft.Win32.OpenFileDialog
++            {
++                Title = "Choose a tray icon",
++                Filter = "Icon files (*.ico)|*.ico|All files (*.*)|*.*",
++                CheckFileExists = true
++            };
++
++            string current = trayIcon.GetIconOverride();
++
++            if (current != null)
++            {
++                try
++                {
++                    dialog.InitialDirectory = System.IO.Path.GetDirectoryName(current);
++                    dialog.FileName = System.IO.Path.GetFileName(current);
++                }
++                catch
++                {
++                    // Keep the default location.
++                }
++            }
++
++            if (dialog.ShowDialog(this) == true)
++            {
++                trayIcon.SetIconOverride(dialog.FileName);
++            }
++        }
++
++        private void IconOverrideClear_OnClick(object sender, RoutedEventArgs e)
++        {
++            if ((sender as FrameworkElement)?.DataContext is ManagedShell.WindowsTray.NotifyIcon trayIcon)
++            {
++                trayIcon.SetIconOverride(null);
++            }
++        }
++
++        private static bool IsVolumeMixer(ManagedShell.WindowsTray.NotifyIcon trayIcon)
++        {
++            string processName;
++
++            try
++            {
++                processName = System.IO.Path.GetFileName(trayIcon.Path);
++            }
++            catch
++            {
++                return false;
++            }
++
++            if (string.IsNullOrEmpty(processName)) { return false; }
++
++            return processName.Equals("EarTrumpet.exe", StringComparison.OrdinalIgnoreCase) ||
++                   processName.Equals("Volume2.exe", StringComparison.OrdinalIgnoreCase) ||
++                   processName.Equals("3RVX.exe", StringComparison.OrdinalIgnoreCase);
++        }
++
++        private void Preset_OnClick(object sender, RoutedEventArgs e)
++        {
++            // AppDomain.BaseDirectory is empty in a single-file publish; the process path
++            // is where the executable (and its Icons folder) actually live.
++            string appDir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
++            string iconFolder = System.IO.Path.Combine(appDir, "Icons", "Win98");
++
++            if (!System.IO.Directory.Exists(iconFolder))
++            {
++                MessageBox.Show(this,
++                    $"The Windows 98 icon folder was not found:\n{iconFolder}\n\nReinstall RetroBar or copy the Icons\\Win98 folder next to RetroBar.exe.",
++                    "Tray icon preset",
++                    MessageBoxButton.OK,
++                    MessageBoxImage.Warning);
++                return;
++            }
++
++            var preset = new (string Identifier, string FileName)[]
++            {
++                (NotificationArea.NETWORK_GUID, "network.ico"),
++                (NotificationArea.POWER_GUID, "power.ico"),
++                (NotificationArea.HEALTH_GUID, "health.ico"),
++                (NotificationArea.UPDATE_GUID, "update.ico"),
++                (NotificationArea.VOLUME_GUID, "volume.ico"),
++            };
++
++            var overrides = new Dictionary<string, string>(Settings.Instance.TrayIconOverrides);
++            int applied = 0;
++
++            foreach ((string identifier, string fileName) in preset)
++            {
++                string path = System.IO.Path.Combine(iconFolder, fileName);
++
++                if (System.IO.File.Exists(path))
++                {
++                    overrides[identifier.ToLowerInvariant()] = path;
++                    applied++;
++                }
++            }
++
++            // The volume icon is often drawn by a third-party mixer (EarTrumpet and friends),
++            // which registers a plain application icon instead of the shell's GUID-based one.
++            string volumePath = System.IO.Path.Combine(iconFolder, "volume.ico");
++
++            if (System.IO.File.Exists(volumePath))
++            {
++                // Merge, do not replace: the user may already have pointed other
++                // applications at their own icons.
++                var processOverrides = new Dictionary<string, string>(Settings.Instance.TrayIconOverridesByProcess, StringComparer.OrdinalIgnoreCase);
++
++                foreach (string mixer in new[] { "EarTrumpet.exe", "Volume2.exe", "3RVX.exe" })
++                {
++                    processOverrides[mixer] = volumePath;
++                    applied++;
++                }
++
++                string monitorianPath = System.IO.Path.Combine(iconFolder, "monitorian.ico");
++
++                if (System.IO.File.Exists(monitorianPath))
++                {
++                    processOverrides["Monitorian.exe"] = monitorianPath;
++                    applied++;
++                }
++
++                Settings.Instance.TrayIconOverridesByProcess = processOverrides;
++
++                // Also key the currently known icons directly, so they change without a restart.
++                if (_notificationArea != null)
++                {
++                    List<ManagedShell.WindowsTray.NotifyIcon> appIcons;
++
++                    try
++                    {
++                        appIcons = _notificationArea.AllIcons?.Cast<ManagedShell.WindowsTray.NotifyIcon>().ToList() ?? new List<ManagedShell.WindowsTray.NotifyIcon>();
++                    }
++                    catch
++                    {
++                        // The tray collection changed underneath us; the process-name
++                        // fallback above still applies on the next icon refresh.
++                        appIcons = new List<ManagedShell.WindowsTray.NotifyIcon>();
++                    }
++
++                    foreach (var trayIcon in appIcons)
++                    {
++                        if (!string.IsNullOrEmpty(volumePath) && IsVolumeMixer(trayIcon))
++                        {
++                            overrides[trayIcon.GetIconOverrideKey()] = volumePath;
++                        }
++                    }
++                }
++            }
++
++            Settings.Instance.TrayIconOverrides = overrides;
++
++            MessageBox.Show(this,
++                $"Applied {applied} Windows 98 tray icons.\n\nThey show up immediately; restart an application if its own icon in the tray did not change.",
++                "Tray icon preset",
++                MessageBoxButton.OK,
++                MessageBoxImage.Information);
++        }
++
+         private void applyEffects(Image NotifyIconImage, NotifyIcon TrayIcon)
+         {
+             if (TrayIcon == null)
+diff --git a/RetroBar/RetroBar.csproj b/RetroBar/RetroBar.csproj
+index e73df7d..d2bdb79 100644
+--- a/RetroBar/RetroBar.csproj
++++ b/RetroBar/RetroBar.csproj
+@@ -7,8 +7,6 @@
+     <UseWindowsForms>true</UseWindowsForms>
+     <StartupObject>RetroBar.Program</StartupObject>
+     <ApplicationManifest>app.manifest</ApplicationManifest>
+-    <AssemblyVersion>1.0.0.8</AssemblyVersion>
+-    <FileVersion>1.0.0.8</FileVersion>
+     <ApplicationIcon>Resources\retrobar.ico</ApplicationIcon>
+     <Platforms>AnyCPU;x86;ARM64</Platforms>
+     <LangVersion>12</LangVersion>
+@@ -31,6 +29,11 @@
+       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+       <SubType>Designer</SubType>
+     </None>
++    <None Remove="Icons\**" />
++    <Content Include="Icons\**">
++      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
++      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
++    </Content>
+   </ItemGroup>
+ 
+   <ItemGroup>
+diff --git a/RetroBar/Utilities/Settings.cs b/RetroBar/Utilities/Settings.cs
+index dd49d0c..174770a 100644
+--- a/RetroBar/Utilities/Settings.cs
++++ b/RetroBar/Utilities/Settings.cs
+@@ -277,6 +277,24 @@ namespace RetroBar.Utilities
+             set => Set(ref _notifyIconOrder, value);
+         }
+ 
++        // Identifier (GUID or "path:uid") -> .ico file to draw instead of the icon the shell provides.
++        private Dictionary<string, string> _trayIconOverrides = new Dictionary<string, string>();
++        public Dictionary<string, string> TrayIconOverrides
++        {
++            get => _trayIconOverrides;
++            set => Set(ref _trayIconOverrides, value ?? new Dictionary<string, string>());
++        }
++
++        // Exe file name (case-insensitive) -> .ico file. Used for tray icons that belong
++        // to a process but have no stable GUID, or whose uid is different on every launch
++        // (volume mixers such as EarTrumpet are the usual case).
++        private Dictionary<string, string> _trayIconOverridesByProcess = new Dictionary<string, string>();
++        public Dictionary<string, string> TrayIconOverridesByProcess
++        {
++            get => _trayIconOverridesByProcess;
++            set => Set(ref _trayIconOverridesByProcess, value ?? new Dictionary<string, string>());
++        }
++
+         private bool _allowFontSmoothing = false;
+         public bool AllowFontSmoothing
+         {
+diff --git a/RetroBar/Utilities/TrayIconOverrideCache.cs b/RetroBar/Utilities/TrayIconOverrideCache.cs
+new file mode 100644
+index 0000000..96e65b4
+--- /dev/null
++++ b/RetroBar/Utilities/TrayIconOverrideCache.cs
+@@ -0,0 +1,143 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Windows;
++using System.Windows.Media;
++using System.Windows.Media.Imaging;
++
++namespace RetroBar.Utilities
++{
++    /// <summary>
++    /// Loads and caches the .ico files used by tray icon overrides.
++    /// Decoding happens once per file; the frames are frozen so they can be shared
++    /// between taskbars and threads without extra copies.
++    /// </summary>
++    internal static class TrayIconOverrideCache
++    {
++        private class CachedIcon
++        {
++            public long Stamp;
++            public ImageSource[] Frames;
++        }
++
++        private static readonly Dictionary<string, CachedIcon> Cache =
++            new Dictionary<string, CachedIcon>(StringComparer.OrdinalIgnoreCase);
++
++        public static ImageSource Get(string path, int targetSize)
++        {
++            if (string.IsNullOrWhiteSpace(path) || targetSize <= 0)
++            {
++                return null;
++            }
++
++            string fullPath;
++
++            try
++            {
++                fullPath = Path.GetFullPath(path);
++            }
++            catch
++            {
++                return null;
++            }
++
++            if (!File.Exists(fullPath))
++            {
++                return null;
++            }
++
++            // A UNC path can hang for tens of seconds when the share is gone, and this
++            // runs while the tray is being laid out. Local files only.
++            try
++            {
++                string root = Path.GetPathRoot(fullPath);
++
++                if (!string.IsNullOrEmpty(root) && root.StartsWith("\\\\", StringComparison.Ordinal))
++                {
++                    return null;
++                }
++            }
++            catch
++            {
++                return null;
++            }
++
++            long stamp;
++
++            try
++            {
++                var info = new FileInfo(fullPath);
++                stamp = info.LastWriteTimeUtc.Ticks ^ info.Length;
++            }
++            catch
++            {
++                return null;
++            }
++
++            if (!Cache.TryGetValue(fullPath, out CachedIcon cached) || cached.Stamp != stamp)
++            {
++                cached = Load(fullPath, stamp);
++
++                if (cached == null)
++                {
++                    Cache.Remove(fullPath);
++                    return null;
++                }
++
++                Cache[fullPath] = cached;
++            }
++
++            return PickFrame(cached.Frames, targetSize);
++        }
++
++        public static void Clear()
++        {
++            Cache.Clear();
++        }
++
++        private static CachedIcon Load(string fullPath, long stamp)
++        {
++            try
++            {
++                var decoder = new IconBitmapDecoder(
++                    new Uri(fullPath, UriKind.Absolute),
++                    BitmapCreateOptions.None,
++                    BitmapCacheOption.OnLoad);
++
++                var frames = decoder.Frames
++                    .OrderByDescending(frame => frame.PixelWidth)
++                    .Cast<ImageSource>()
++                    .ToArray();
++
++                foreach (var frame in frames)
++                {
++                    if (frame is Freezable freezable && freezable.CanFreeze)
++                    {
++                        freezable.Freeze();
++                    }
++                }
++
++                return new CachedIcon { Stamp = stamp, Frames = frames };
++            }
++            catch
++            {
++                return null;
++            }
++        }
++
++        private static ImageSource PickFrame(ImageSource[] frames, int targetSize)
++        {
++            if (frames == null || frames.Length == 0)
++            {
++                return null;
++            }
++
++            // Smallest frame that is still at least as large as what we are going to draw,
++            // so the shell scales down instead of up.
++            ImageSource best = frames.FirstOrDefault(frame => frame.Width >= targetSize);
++
++            return best ?? frames.Last();
++        }
++    }
++}
+diff --git a/RetroBar/Utilities/VolumeIconResolver.cs b/RetroBar/Utilities/VolumeIconResolver.cs
+new file mode 100644
+index 0000000..990f71c
+--- /dev/null
++++ b/RetroBar/Utilities/VolumeIconResolver.cs
+@@ -0,0 +1,62 @@
++using System;
++using System.IO;
++
++namespace RetroBar.Utilities
++{
++    /// <summary>
++    /// Turns a configured "volume.ico" override into the icon for the current volume
++    /// state: volume-muted.ico, volume-low.ico or the configured file itself.
++    /// Any other override is returned untouched.
++    /// </summary>
++    internal static class VolumeIconResolver
++    {
++        public static bool IsVolumeOverride(string path)
++        {
++            if (string.IsNullOrEmpty(path))
++            {
++                return false;
++            }
++
++            string name;
++
++            try
++            {
++                name = Path.GetFileNameWithoutExtension(path);
++            }
++            catch
++            {
++                return false;
++            }
++
++            return string.Equals(name, "volume", StringComparison.OrdinalIgnoreCase);
++        }
++
++        public static string Resolve(string path, VolumeStateWatcher.Level level)
++        {
++            if (!IsVolumeOverride(path) || level == VolumeStateWatcher.Level.High)
++            {
++                return path;
++            }
++
++            string directory;
++
++            try
++            {
++                directory = Path.GetDirectoryName(path);
++            }
++            catch
++            {
++                return path;
++            }
++
++            if (string.IsNullOrEmpty(directory))
++            {
++                return path;
++            }
++
++            string candidate = Path.Combine(directory, level == VolumeStateWatcher.Level.Muted ? "volume-muted.ico" : "volume-low.ico");
++
++            return File.Exists(candidate) ? candidate : path;
++        }
++    }
++}
+diff --git a/RetroBar/Utilities/VolumeStateWatcher.cs b/RetroBar/Utilities/VolumeStateWatcher.cs
+new file mode 100644
+index 0000000..22b1c95
+--- /dev/null
++++ b/RetroBar/Utilities/VolumeStateWatcher.cs
+@@ -0,0 +1,349 @@
++using System;
++using System.Runtime.InteropServices;
++using System.Threading;
++
++namespace RetroBar.Utilities
++{
++    /// <summary>
++    /// Watches the default playback device and exposes a coarse volume state.
++    ///
++    /// The shell hands the tray one bitmap per icon, so a replaced volume icon would
++    /// stop showing "muted" and "loud" by itself. The state is read from CoreAudio
++    /// through change notifications - no timers, no polling of the audio stack.
++    ///
++    /// All COM work happens on a dedicated MTA thread. The UI thread never touches
++    /// these objects: an STA thread blocking on a call into the audio service while
++    /// the service calls back into the same thread deadlocks the dispatcher, which
++    /// makes the whole taskbar stop responding.
++    /// </summary>
++    internal static class VolumeStateWatcher
++    {
++        internal enum Level
++        {
++            Muted = 0,
++            Low = 1,
++            High = 2
++        }
++
++        private const int ERender = 0;
++        private const int EMultimedia = 1;
++        private const int CLSCTXAll = 23;
++
++        private static int current = (int)Level.High;
++        private static readonly object StartLock = new object();
++
++        private static Thread worker;
++        private static ManualResetEvent stopEvent;
++        private static ManualResetEvent reinitEvent;
++
++        public static Level Current => (Level)Volatile.Read(ref current);
++
++        /// <summary>Raised when the state changes. Fires on a background thread.</summary>
++        public static event Action Changed;
++
++        public static void EnsureStarted()
++        {
++            if (worker != null)
++            {
++                return;
++            }
++
++            lock (StartLock)
++            {
++                if (worker != null)
++                {
++                    return;
++                }
++
++                stopEvent = new ManualResetEvent(false);
++                reinitEvent = new ManualResetEvent(false);
++
++                worker = new Thread(WorkerMain)
++                {
++                    IsBackground = true,
++                    Name = "RetroBar.VolumeState"
++                };
++                worker.SetApartmentState(ApartmentState.MTA);
++                worker.Start();
++            }
++        }
++
++        public static void Stop()
++        {
++            stopEvent?.Set();
++        }
++
++        private static void WorkerMain()
++        {
++            IMMDeviceEnumerator enumerator = null;
++            IMMDevice device = null;
++            IAudioEndpointVolume volume = null;
++            VolumeCallback callback = null;
++            DeviceNotificationClient notifications = null;
++
++            try
++            {
++                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
++
++                notifications = new DeviceNotificationClient(reinitEvent);
++                enumerator.RegisterEndpointNotificationCallback(notifications);
++
++                while (true)
++                {
++                    if (!TryAttach(enumerator, ref device, ref volume, ref callback))
++                    {
++                        // No device (or the service is not ready): wait for a device
++                        // notification rather than spinning.
++                        if (WaitHandle.WaitAny(new WaitHandle[] { stopEvent, reinitEvent }) == 0)
++                        {
++                            break;
++                        }
++
++                        continue;
++                    }
++
++                    Publish(ReadLevel(volume), raise: true);
++
++                    int signalled = WaitHandle.WaitAny(new WaitHandle[] { stopEvent, reinitEvent });
++
++                    Detach(ref volume, ref callback);
++
++                    if (signalled == 0)
++                    {
++                        break;
++                    }
++                }
++            }
++            catch
++            {
++                // Nothing to report: the icon simply stays static.
++            }
++            finally
++            {
++                Detach(ref volume, ref callback);
++
++                if (enumerator != null && notifications != null)
++                {
++                    try
++                    {
++                        enumerator.UnregisterEndpointNotificationCallback(notifications);
++                    }
++                    catch
++                    {
++                        // The audio service may already be gone.
++                    }
++                }
++
++                Release(device);
++                Release(enumerator);
++            }
++        }
++
++        private static bool TryAttach(IMMDeviceEnumerator enumerator, ref IMMDevice device, ref IAudioEndpointVolume volume, ref VolumeCallback callback)
++        {
++            try
++            {
++                enumerator.GetDefaultAudioEndpoint(ERender, EMultimedia, out device);
++
++                if (device == null)
++                {
++                    return false;
++                }
++
++                Guid iid = typeof(IAudioEndpointVolume).GUID;
++                device.Activate(ref iid, CLSCTXAll, IntPtr.Zero, out object activated);
++
++                volume = activated as IAudioEndpointVolume;
++
++                if (volume == null)
++                {
++                    return false;
++                }
++
++                callback = new VolumeCallback(volume);
++                volume.RegisterControlChangeNotify(callback);
++                return true;
++            }
++            catch
++            {
++                return false;
++            }
++        }
++
++        private static void Detach(ref IAudioEndpointVolume volume, ref VolumeCallback callback)
++        {
++            if (volume != null && callback != null)
++            {
++                try
++                {
++                    volume.UnregisterControlChangeNotify(callback);
++                }
++                catch
++                {
++                    // Already gone.
++                }
++            }
++
++            callback = null;
++
++            if (volume != null)
++            {
++                Release(volume);
++                volume = null;
++            }
++        }
++
++        private static void Release(object comObject)
++        {
++            if (comObject != null && Marshal.IsComObject(comObject))
++            {
++                try
++                {
++                    Marshal.ReleaseComObject(comObject);
++                }
++                catch
++                {
++                    // Nothing useful to do.
++                }
++            }
++        }
++
++        private static Level ReadLevel(IAudioEndpointVolume volume)
++        {
++            try
++            {
++                volume.GetMute(out bool mute);
++
++                if (mute)
++                {
++                    return Level.Muted;
++                }
++
++                volume.GetMasterVolumeLevelScalar(out float scalar);
++
++                if (scalar <= 0.001f)
++                {
++                    return Level.Muted;
++                }
++
++                return scalar < 0.5f ? Level.Low : Level.High;
++            }
++            catch
++            {
++                return Level.High;
++            }
++        }
++
++        private static void Publish(Level level, bool raise)
++        {
++            Level previous = (Level)Interlocked.Exchange(ref current, (int)level);
++
++            if (raise && previous != level)
++            {
++                Changed?.Invoke();
++            }
++        }
++
++        [ComVisible(true)]
++        private sealed class VolumeCallback : IAudioEndpointVolumeCallback
++        {
++            private readonly IAudioEndpointVolume volume;
++
++            public VolumeCallback(IAudioEndpointVolume volume)
++            {
++                this.volume = volume;
++            }
++
++            public void OnNotify(IntPtr pNotify)
++            {
++                Publish(ReadLevel(volume), raise: true);
++            }
++        }
++
++        [ComVisible(true)]
++        private sealed class DeviceNotificationClient : IMMNotificationClient
++        {
++            private readonly EventWaitHandle reinit;
++
++            public DeviceNotificationClient(EventWaitHandle reinit)
++            {
++                this.reinit = reinit;
++            }
++
++            public void OnDeviceStateChanged(string deviceId, int newState)
++            {
++            }
++
++            public void OnDeviceAdded(string deviceId)
++            {
++            }
++
++            public void OnDeviceRemoved(string deviceId)
++            {
++            }
++
++            public void OnDefaultDeviceChanged(int flow, int role, string defaultDeviceId)
++            {
++                if (flow == ERender)
++                {
++                    // Re-attach to the new endpoint; the old one is dead but still answers.
++                    reinit.Set();
++                }
++            }
++        }
++
++        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
++        private class MMDeviceEnumerator
++        {
++        }
++
++        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++        private interface IMMDeviceEnumerator
++        {
++            int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
++            int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
++            int GetDevice(string id, [MarshalAs(UnmanagedType.IUnknown)] out object device);
++            int RegisterEndpointNotificationCallback(IMMNotificationClient client);
++            int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
++        }
++
++        [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++        private interface IMMNotificationClient
++        {
++            void OnDeviceStateChanged(string deviceId, int newState);
++            void OnDeviceAdded(string deviceId);
++            void OnDeviceRemoved(string deviceId);
++            void OnDefaultDeviceChanged(int flow, int role, string defaultDeviceId);
++        }
++
++        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++        private interface IMMDevice
++        {
++            int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
++        }
++
++        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++        private interface IAudioEndpointVolume
++        {
++            int RegisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
++            int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
++            int GetChannelCount(out uint channelCount);
++            int SetMasterVolumeLevel(float levelDb, ref Guid eventContext);
++            int SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
++            int GetMasterVolumeLevel(out float levelDb);
++            int GetMasterVolumeLevelScalar(out float level);
++            int SetChannelVolumeLevel(uint channel, float levelDb, ref Guid eventContext);
++            int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid eventContext);
++            int GetChannelVolumeLevel(uint channel, out float levelDb);
++            int GetChannelVolumeLevelScalar(uint channel, out float level);
++            int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
++            int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
++        }
++
++        [ComImport, Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++        private interface IAudioEndpointVolumeCallback
++        {
++            void OnNotify(IntPtr pNotify);
++        }
++    }
++}
+diff --git a/docs/tray-icon-overrides.md b/docs/tray-icon-overrides.md
+new file mode 100644
+index 0000000..a71a6ce
+--- /dev/null
++++ b/docs/tray-icon-overrides.md
+@@ -0,0 +1,102 @@
++# Tray icon overrides
++
++RetroBar draws the notification area itself, but the pictures in it come from
++Windows: every icon is a bitmap that some process handed to the shell. A theme
++changes the frame around them, not the bitmaps, so a Windows 98 theme still shows
++a Windows 10 speaker and a Windows 10 network glyph.
++
++This fork adds a small, reversible layer on top: for each notification icon you can
++say "draw this `.ico` instead", and the volume icon follows the actual volume and
++mute state.
++
++Nothing is patched on disk. The tray icon the shell gave us is simply not drawn;
++its place is taken by a file you choose. Turn the override off and the original
++icon is back, pixel for pixel.
++
++## Where the setting lives
++
++`%LOCALAPPDATA%\RetroBar\settings.json`:
++
++```json
++{
++  "TrayIconOverrides": {
++    "7820ae74-23e3-4229-82c1-e41cb67d5b9c": "C:\\Icons\\network.ico"
++  },
++  "TrayIconOverridesByProcess": {
++    "EarTrumpet.exe": "C:\\Icons\\volume.ico"
++  }
++}
++```
++
++`TrayIconOverrides` is keyed by the icon's identity:
++
++* system icons use their GUID - volume is `7820ae73-…`, network `7820ae74-…`,
++  power/battery `7820ae75-…`, security `7820ae76-…`, Windows Update `7820ae81-…`;
++* application icons use `<full path>:<uid>`, because their tooltip text
++  (which is part of the shell identifier) changes while the app runs.
++
++`TrayIconOverridesByProcess` is the escape hatch for icons whose uid is different
++on every launch. The key is the executable file name, matched case-insensitively,
++and it is only consulted when the exact key above has no entry. Volume mixers such
++as EarTrumpet register a plain application icon, so this is where they belong.
++
++## From the UI
++
++Right-click the taskbar, **Properties**, tab **Notification area**, button
++**Customize**. Every row has an **Icon** column:
++
++* `Set...` - pick a `.ico`;
++* `×` - drop the override and go back to the icon Windows provides;
++* **Windows 98 icons** - a one-click preset for the five system icons plus
++  EarTrumpet, Volume2, 3RVX and Monitorian, using the `.ico` files that ship in
++  `Icons\Win98` next to `RetroBar.exe`.
++
++Changes apply immediately; a running application only needs a restart if its
++window was already open when the override was added.
++
++## Dynamic volume icon
++
++If the override file is called `volume.ico`, the icon becomes stateful. Three files
++are looked for in the same folder:
++
++| file | shown when |
++| --- | --- |
++| `volume-muted.ico` | the endpoint is muted, or the level is zero |
++| `volume-low.ico` | level below 50% |
++| `volume.ico` | everything else |
++
++The state comes from CoreAudio (`IAudioEndpointVolume`) through a change callback,
++so the icon reacts to the volume keys, to mixer apps and to device changes without
++any polling or timers. If there is no audio device, or the COM call fails, the
++icon stays at `volume.ico` and nothing else happens.
++
++This works for the shell's own volume icon and for third-party mixers alike,
++because the state is read from the audio endpoint rather than from the icon the
++application sends.
++
++## Icons
++
++Any `.ico` works, but Windows only renders PNG-compressed frames at 256px. If your
++pack stores small frames as PNG, the shell shows a blank or the default icon - that
++is a limitation of the format, not of this patch. Ship classic DIB frames (32bpp
++BGRA plus a 1bpp mask) at 16 and 32 pixels and the icons look right at 100% and
++150% scaling.
++
++## Build
++
++```powershell
++git clone https://github.com/<you>/RetroBar.git
++cd RetroBar
++git checkout tray-icon-overrides
++dotnet publish RetroBar\RetroBar.csproj -c Release -r win-x64 --self-contained true `
++    -p:PublishSingleFile=true -p:TargetFramework=net10.0-windows
++```
++
++The `Icons\Win98` folder has to sit next to the produced executable; the preset
++button looks for it in the application directory.
++
++## Removing everything
++
++Delete both objects from `settings.json` (or press `×` on each row) and disable the
++overrides. The tray goes back to the bitmaps Windows sends, and the audio callback
++is never registered again for that session.
+-- 
+2.53.0.windows.2
+
